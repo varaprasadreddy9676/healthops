@@ -7,6 +7,7 @@ import { ErrorState } from "@/shared/components/ErrorState"
 import { EmptyState } from "@/shared/components/EmptyState"
 import { useConfirm } from "@/shared/components/ConfirmDialog"
 import { useToast } from "@/shared/components/Toast"
+import { api } from "@/shared/api/client"
 
 interface User {
   id: string
@@ -17,16 +18,8 @@ interface User {
   updatedAt: string
 }
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('healthops_token')
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
 async function fetchUsers(): Promise<User[]> {
-  const res = await fetch('/api/v1/users', { headers: authHeaders() })
-  if (!res.ok) throw new Error('Failed to load users')
-  const body = await res.json()
-  return body.data
+  return api.get<User[]>('/users')
 }
 
 export default function UserManagement() {
@@ -42,15 +35,7 @@ export default function UserManagement() {
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof form) => {
-      const res = await fetch('/api/v1/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.error?.message || 'Failed to create user')
-      }
+      await api.post<void>('/users', data)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] })
@@ -63,15 +48,7 @@ export default function UserManagement() {
 
   const updateMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: Record<string, string | undefined> }) => {
-      const res = await fetch(`/api/v1/users/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.error?.message || 'Failed to update user')
-      }
+      await api.put<void>(`/users/${id}`, data)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] })
@@ -84,14 +61,7 @@ export default function UserManagement() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/v1/users/${id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.error?.message || 'Failed to delete user')
-      }
+      await api.delete<void>(`/users/${id}`)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] })

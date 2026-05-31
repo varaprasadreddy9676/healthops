@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -525,6 +526,9 @@ func (e *Engine) execHTTPAction(action AllowedAction, timeout time.Duration) (st
 	if action.URL == "" {
 		return "", -1, fmt.Errorf("HTTP action URL is required")
 	}
+	if err := validateHTTPActionURL(action.URL); err != nil {
+		return "", -1, err
+	}
 
 	method := action.Method
 	if method == "" {
@@ -542,7 +546,7 @@ func (e *Engine) execHTTPAction(action AllowedAction, timeout time.Duration) (st
 		req.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: timeout}
+	client := newHTTPActionClient(timeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", -1, fmt.Errorf("http request failed: %w", err)
@@ -557,6 +561,147 @@ func (e *Engine) execHTTPAction(action AllowedAction, timeout time.Duration) (st
 		exitCode = 1
 	}
 	return output, exitCode, nil
+}
+
+func newHTTPActionClient(timeout time.Duration) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = validatedHTTPActionDialContext(timeout)
+
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("stopped after 5 redirects")
+			}
+			return validateHTTPActionURL(req.URL.String())
+		},
+	}
+}
+
+func validatedHTTPActionDialContext(timeout time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: timeout}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("invalid HTTP action dial address %q: %w", address, err)
+		}
+		if strings.EqualFold(host, "localhost") {
+			return nil, fmt.Errorf("HTTP action URL host %q is not allowed", host)
+		}
+		ips, err := resolveHTTPActionHost(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateHTTPActionResolvedIPs(host, ips); err != nil {
+			return nil, err
+		}
+
+		var lastErr error
+		for _, ip := range ips {
+			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("no resolved addresses for HTTP action host %q", host)
+		}
+		return nil, lastErr
+	}
+}
+
+func validateHTTPActionURL(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid HTTP action URL: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("HTTP action URL must use http or https")
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return fmt.Errorf("HTTP action URL host is required")
+	}
+	if strings.EqualFold(host, "localhost") {
+		return fmt.Errorf("HTTP action URL host %q is not allowed", host)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := resolveHTTPActionHost(ctx, host)
+	if err != nil {
+		return err
+	}
+	return validateHTTPActionResolvedIPs(host, ips)
+}
+
+func resolveHTTPActionHost(ctx context.Context, host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("resolve HTTP action host %q: %w", host, err)
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		ips = append(ips, addr.IP)
+	}
+	return ips, nil
+}
+
+func validateHTTPActionResolvedIPs(host string, ips []net.IP) error {
+	hostAllowed := remediationHTTPHostAllowed(host)
+	if len(ips) == 0 {
+		return fmt.Errorf("HTTP action URL host %q resolved to no addresses", host)
+	}
+	for _, ip := range ips {
+		if isBlockedHTTPActionIP(ip, hostAllowed) {
+			return fmt.Errorf("HTTP action URL host %q resolves to disallowed address %s", host, ip.String())
+		}
+	}
+	return nil
+}
+
+func remediationHTTPHostAllowed(host string) bool {
+	allowlist := strings.TrimSpace(os.Getenv("HEALTHOPS_REMEDIATION_HTTP_ALLOW_HOSTS"))
+	if allowlist == "" {
+		return false
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, raw := range strings.Split(allowlist, ",") {
+		pattern := strings.ToLower(strings.TrimSpace(raw))
+		pattern = strings.TrimSuffix(pattern, ".")
+		if pattern == "" {
+			continue
+		}
+		if pattern == host {
+			return true
+		}
+		if strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, strings.TrimPrefix(pattern, "*")) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBlockedHTTPActionIP(ip net.IP, hostAllowed bool) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	if ip.Equal(net.ParseIP("169.254.169.254")) {
+		return true
+	}
+	if ip.IsPrivate() && !hostAllowed {
+		return true
+	}
+	return false
 }
 
 // ---------- SSH auth helpers ----------
@@ -605,7 +750,12 @@ func buildSSHAuth(cfg *SSHConfig) ([]ssh.AuthMethod, error) {
 
 func makeHostKeyCallback(cfg *SSHConfig) ssh.HostKeyCallback {
 	if cfg.HostKeyFingerprint == "" {
-		return ssh.InsecureIgnoreHostKey() //nolint:gosec
+		if strings.EqualFold(os.Getenv("HEALTHOPS_ALLOW_INSECURE_SSH_HOSTKEY"), "true") {
+			return ssh.InsecureIgnoreHostKey() //nolint:gosec
+		}
+		return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			return fmt.Errorf("ssh hostKeyFingerprint is required for %s", hostname)
+		}
 	}
 	expected := cfg.HostKeyFingerprint
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {

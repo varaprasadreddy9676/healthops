@@ -1,11 +1,36 @@
 package monitoring
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
 	"strings"
 )
+
+type requestUserContextKey struct{}
+
+func withAuthenticatedUser(r *http.Request, user *User) *http.Request {
+	if user == nil {
+		return r
+	}
+	copy := *user
+	return r.WithContext(context.WithValue(r.Context(), requestUserContextKey{}, &copy))
+}
+
+// AuthenticatedUserFromRequest returns the currently authorized user after
+// authMiddleware has re-read it from the user store.
+func AuthenticatedUserFromRequest(r *http.Request) (*User, bool) {
+	if r == nil {
+		return nil, false
+	}
+	user, ok := r.Context().Value(requestUserContextKey{}).(*User)
+	if !ok || user == nil {
+		return nil, false
+	}
+	copy := *user
+	return &copy, true
+}
 
 // authMiddleware enforces authentication via JWT Bearer tokens or Basic Auth.
 // Public endpoints (login, healthz) are exempt.
@@ -48,6 +73,9 @@ func authMiddleware(cfg AuthConfig, userStore UserStoreBackend, next http.Handle
 		if userStore != nil {
 			claims := ExtractJWTClaims(r)
 			if claims == nil {
+				claims = ExtractJWTClaimsForSSE(r)
+			}
+			if claims == nil {
 				// Also try legacy Basic Auth for backward compatibility
 				if cfg.Enabled && IsRequestAuthorized(cfg, r) {
 					next.ServeHTTP(w, r)
@@ -59,15 +87,23 @@ func authMiddleware(cfg AuthConfig, userStore UserStoreBackend, next http.Handle
 				return
 			}
 
+			currentUser, ok := userStore.Get(claims.UserID)
+			if !ok || !currentUser.Enabled {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				w.Write([]byte(`{"success":false,"error":{"code":401,"message":"user session is no longer valid"}}`))
+				return
+			}
+
 			// Role-based: ops users can only GET
-			if isMutatingMethod(r.Method) && claims.Role != RoleAdmin {
+			if isMutatingMethod(r.Method) && currentUser.Role != RoleAdmin {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
 				w.Write([]byte(`{"success":false,"error":{"code":403,"message":"admin role required for this action"}}`))
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, withAuthenticatedUser(r, currentUser))
 			return
 		}
 
@@ -145,6 +181,10 @@ func isMutatingMethod(method string) bool {
 }
 
 func IsRequestAuthorized(cfg AuthConfig, r *http.Request) bool {
+	if currentUser, ok := AuthenticatedUserFromRequest(r); ok {
+		return currentUser.Enabled && currentUser.Role == RoleAdmin
+	}
+
 	if !cfg.Enabled {
 		return true
 	}

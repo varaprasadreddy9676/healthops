@@ -170,6 +170,20 @@ func TestNotificationChannelConfig_SafeView(t *testing.T) {
 		}
 	})
 
+	t.Run("custom headers get masked", func(t *testing.T) {
+		cfg := NotificationChannelConfig{Headers: map[string]string{
+			"Authorization": "Bearer secret-token",
+			"X-Team":        "ops",
+		}}
+		safe := cfg.SafeView()
+		if safe.Headers["Authorization"] != "••••••••" || safe.Headers["X-Team"] != "••••••••" {
+			t.Fatalf("expected all header values to be masked, got %+v", safe.Headers)
+		}
+		if cfg.Headers["Authorization"] != "Bearer secret-token" {
+			t.Fatal("SafeView mutated the original header map")
+		}
+	})
+
 	t.Run("non-sensitive fields preserved", func(t *testing.T) {
 		cfg := NotificationChannelConfig{
 			Name:       "my-channel",

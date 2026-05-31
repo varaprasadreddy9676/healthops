@@ -16,7 +16,7 @@ type CheckScheduler struct {
 	alertCallback func([]CheckResult) // Optional callback to evaluate alerts
 
 	mu        sync.Mutex
-	timers    map[string]*time.Timer
+	schedules map[string]context.CancelFunc
 	cooldowns map[string]time.Time
 	cancel    context.CancelFunc
 	ctx       context.Context
@@ -45,7 +45,7 @@ func NewCheckScheduler(cfg *Config, repo CheckRepository, runner *Runner, logger
 		runner:        runner,
 		logger:        logger,
 		alertCallback: nil, // Can be set via SetAlertCallback
-		timers:        make(map[string]*time.Timer),
+		schedules:     make(map[string]context.CancelFunc),
 		cooldowns:     make(map[string]time.Time),
 		cancel:        cancel,
 		ctx:           ctx,
@@ -67,6 +67,7 @@ func (s *CheckScheduler) Start() {
 		s.mu.Unlock()
 		return
 	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = true
 	s.mu.Unlock()
 
@@ -83,10 +84,9 @@ func (s *CheckScheduler) Stop() {
 	}
 	s.running = false
 
-	// Stop all timers
-	for checkID, timer := range s.timers {
-		timer.Stop()
-		delete(s.timers, checkID)
+	for checkID, cancel := range s.schedules {
+		cancel()
+		delete(s.schedules, checkID)
 	}
 
 	s.cancel()
@@ -123,20 +123,19 @@ func (s *CheckScheduler) UpsertSchedule(check CheckConfig) {
 func (s *CheckScheduler) RemoveSchedule(checkID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if timer, exists := s.timers[checkID]; exists {
-		timer.Stop()
-		delete(s.timers, checkID)
+	if cancel, exists := s.schedules[checkID]; exists {
+		cancel()
+		delete(s.schedules, checkID)
 	}
 	delete(s.cooldowns, checkID)
 }
 
-// rescheduleAll clears existing timers and creates new ones for all enabled checks.
+// rescheduleAll clears existing schedules and creates new ones for all enabled checks.
 // Must be called while holding the mutex.
 func (s *CheckScheduler) rescheduleAll() {
-	// Stop existing timers
-	for checkID, timer := range s.timers {
-		timer.Stop()
-		delete(s.timers, checkID)
+	for checkID, cancel := range s.schedules {
+		cancel()
+		delete(s.schedules, checkID)
 	}
 
 	// Schedule enabled checks
@@ -146,13 +145,12 @@ func (s *CheckScheduler) rescheduleAll() {
 	}
 }
 
-// scheduleCheck sets up a timer for a single check based on its interval.
+// scheduleCheck starts a cancellable loop for a single check based on its interval.
 // Must be called while holding the mutex.
 func (s *CheckScheduler) scheduleCheck(check CheckConfig) {
-	// Stop existing timer if any
-	if timer, exists := s.timers[check.ID]; exists {
-		timer.Stop()
-		delete(s.timers, check.ID)
+	if cancel, exists := s.schedules[check.ID]; exists {
+		cancel()
+		delete(s.schedules, check.ID)
 	}
 
 	if !check.IsEnabled() {
@@ -165,62 +163,45 @@ func (s *CheckScheduler) scheduleCheck(check CheckConfig) {
 		interval = time.Duration(s.config.CheckIntervalSeconds) * time.Second
 	}
 
-	// Schedule immediate first run, then continue on interval.
-	timer := time.AfterFunc(0, func() {
-		s.runCheck(check)
+	loopCtx, cancel := context.WithCancel(s.ctx)
+	s.schedules[check.ID] = cancel
 
-		// Reschedule for next run
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-s.ctx.Done():
+	s.wg.Add(1)
+	go s.runCheckLoop(loopCtx, check, interval)
+}
+
+func (s *CheckScheduler) runCheckLoop(ctx context.Context, check CheckConfig, interval time.Duration) {
+	defer s.wg.Done()
+
+	s.runCheck(ctx, check)
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			state := s.repo.Snapshot()
+			currentCheck, exists := findCheckByID(state.Checks, check.ID)
+			if !exists || !currentCheck.IsEnabled() {
 				return
-			case <-ticker.C:
-				// Check if still enabled
-				state := s.repo.Snapshot()
-				currentCheck, exists := findCheckByID(state.Checks, check.ID)
-				if !exists || !currentCheck.IsEnabled() {
-					return
-				}
-
-				// Check if in cooldown
-				s.mu.Lock()
-				cooldownUntil, inCooldown := s.cooldowns[check.ID]
-				s.mu.Unlock()
-
-				if inCooldown && time.Now().Before(cooldownUntil) {
-					// Still in cooldown, skip this run
-					continue
-				}
-
-				s.runCheck(currentCheck)
 			}
-		}
-	})
 
-	s.timers[check.ID] = timer
+			s.mu.Lock()
+			cooldownUntil, inCooldown := s.cooldowns[check.ID]
+			s.mu.Unlock()
+			if inCooldown && time.Now().Before(cooldownUntil) {
+				continue
+			}
+
+			s.runCheck(ctx, currentCheck)
+		}
+	}
 }
 
 // runCheck executes a single check with retry logic.
-func (s *CheckScheduler) runCheck(check CheckConfig) {
-	s.wgMu.Lock()
-	select {
-	case <-s.ctx.Done():
-		s.wgMu.Unlock()
-		return
-	default:
-	}
-	s.wg.Add(1)
-	s.wgMu.Unlock()
-	defer s.wg.Done()
-
-	select {
-	case <-s.ctx.Done():
-		return
-	default:
-	}
-
+func (s *CheckScheduler) runCheck(ctx context.Context, check CheckConfig) {
 	// Check if in cooldown
 	s.mu.Lock()
 	cooldownUntil, inCooldown := s.cooldowns[check.ID]
@@ -241,13 +222,13 @@ func (s *CheckScheduler) runCheck(check CheckConfig) {
 			s.logger.Printf("retry attempt %d/%d for check %s after %v", attempt, maxRetries, check.ID, delay)
 			select {
 			case <-time.After(delay):
-			case <-s.ctx.Done():
+			case <-ctx.Done():
 				return
 			}
 		}
 
 		// Run this specific check only.
-		result, err := s.runner.RunCheck(s.ctx, check)
+		result, err := s.runner.RunCheck(ctx, check)
 		if err != nil {
 			s.logger.Printf("check %s run failed: %v", check.ID, err)
 			continue

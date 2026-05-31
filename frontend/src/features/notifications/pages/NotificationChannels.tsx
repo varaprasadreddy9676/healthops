@@ -8,6 +8,7 @@ import { EmptyState } from "@/shared/components/EmptyState"
 import { useToast } from "@/shared/components/Toast"
 import { useConfirm } from "@/shared/components/ConfirmDialog"
 import { checksApi } from "@/features/checks/api/checks"
+import { api } from "@/shared/api/client"
 
 interface NotificationChannel {
   id: string
@@ -19,6 +20,7 @@ interface NotificationChannel {
   smtpHost?: string
   smtpPort?: number
   smtpUser?: string
+  smtpPass?: string
   fromEmail?: string
   botToken?: string
   chatId?: string
@@ -60,31 +62,20 @@ const CHANNEL_TYPES = [
   { value: 'pagerduty', label: 'PagerDuty', icon: AlertTriangle },
 ]
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('healthops_token')
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
 async function fetchChannels(): Promise<NotificationChannel[]> {
-  const res = await fetch('/api/v1/notification-channels', { headers: authHeaders() })
-  if (!res.ok) throw new Error('Failed to load channels')
-  const body = await res.json()
-  return body.data || []
+  return api.get<NotificationChannel[]>('/notification-channels')
 }
 
 async function fetchNotificationLogs(status: string, channel: string, limit: number): Promise<NotificationLog[]> {
   const params = new URLSearchParams({ limit: String(limit) })
   if (status) params.set('status', status)
   if (channel) params.set('channel', channel)
-  const res = await fetch(`/api/v1/notification-logs?${params}`, { headers: authHeaders() })
-  if (!res.ok) throw new Error('Failed to load notification logs')
-  const body = await res.json()
-  return body.data || []
+  return api.get<NotificationLog[]>(`/notification-logs?${params}`)
 }
 
 const emptyForm: Partial<NotificationChannel> = {
   name: '', type: 'webhook', enabled: true, webhookUrl: '', email: '',
-  smtpHost: '', smtpPort: 587, smtpUser: '', fromEmail: '',
+  smtpHost: '', smtpPort: 587, smtpUser: '', smtpPass: '', fromEmail: '',
   botToken: '', chatId: '', routingKey: '', cooldownMinutes: 5,
   severities: [], checkIds: [], checkTypes: [], servers: [], tags: [],
   notifyOnResolve: true,
@@ -103,6 +94,7 @@ function validateChannelForm(data: Partial<NotificationChannel>) {
       if (!data.fromEmail?.trim()) return 'From email is required'
       if (!data.smtpHost?.trim()) return 'SMTP host is required'
       if (!data.smtpPort || data.smtpPort < 1 || data.smtpPort > 65535) return 'SMTP port must be between 1 and 65535'
+      if (data.smtpUser?.trim() && !data.smtpPass?.trim()) return 'SMTP password is required when SMTP username is set'
       return null
     case 'telegram':
       if (!data.botToken?.trim()) return 'Telegram bot token is required'
@@ -363,15 +355,10 @@ export default function NotificationChannels() {
 
   const saveMutation = useMutation({
     mutationFn: async (data: Partial<NotificationChannel>) => {
-      const url = editId ? `/api/v1/notification-channels/${editId}` : '/api/v1/notification-channels'
-      const res = await fetch(url, {
-        method: editId ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.error?.message || 'Failed to save channel')
+      if (editId) {
+        await api.put<void>(`/notification-channels/${editId}`, data)
+      } else {
+        await api.post<void>('/notification-channels', data)
       }
     },
     onSuccess: () => {
@@ -386,12 +373,7 @@ export default function NotificationChannels() {
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
-      const res = await fetch(`/api/v1/notification-channels/${id}/toggle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ enabled }),
-      })
-      if (!res.ok) throw new Error('Failed to toggle channel')
+      await api.post<void>(`/notification-channels/${id}/toggle`, { enabled })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notification-channels'] }),
     onError: (err: Error) => toast.error(err.message),
@@ -399,11 +381,7 @@ export default function NotificationChannels() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/v1/notification-channels/${id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      })
-      if (!res.ok) throw new Error('Failed to delete channel')
+      await api.delete<void>(`/notification-channels/${id}`)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notification-channels'] })
@@ -414,15 +392,7 @@ export default function NotificationChannels() {
 
   const testMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch('/api/v1/notification-channels/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ channelId: id }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.error?.message || 'Test failed')
-      }
+      await api.post<void>('/notification-channels/test', { channelId: id })
     },
     onSuccess: () => toast.success('Test notification sent'),
     onError: (err: Error) => toast.error(err.message),
@@ -440,6 +410,8 @@ export default function NotificationChannels() {
   if (isLoading) return <LoadingState message="Loading channels…" />
   if (error) return <ErrorState message="Failed to load channels" retry={() => { queryClient.invalidateQueries({ queryKey: ['notification-channels'] }) }} />
 
+  const currentTab = isAdmin ? activeTab : 'channels'
+
   const channelIcon = (type: string) => {
     const ct = CHANNEL_TYPES.find(c => c.value === type)
     return ct ? <ct.icon className="h-4 w-4" /> : <Bell className="h-4 w-4" />
@@ -453,7 +425,7 @@ export default function NotificationChannels() {
           <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Notification Channels</h1>
           <p className="text-sm text-slate-500">Configure where alerts are sent</p>
         </div>
-        {isAdmin && activeTab === 'channels' && (
+        {isAdmin && currentTab === 'channels' && (
           <button
             onClick={() => { setShowForm(true); setEditId(null); setForm({ ...emptyForm }) }}
             className="flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
@@ -467,27 +439,29 @@ export default function NotificationChannels() {
       <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800">
         <button
           onClick={() => setActiveTab('channels')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'channels'
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${currentTab === 'channels'
               ? 'border-blue-600 text-blue-600 dark:text-blue-400'
               : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
             }`}
         >
           Channels
         </button>
-        <button
-          onClick={() => setActiveTab('logs')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'logs'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-            }`}
-        >
-          Delivery Logs
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('logs')}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${currentTab === 'logs'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+          >
+            Delivery Logs
+          </button>
+        )}
       </div>
 
-      {activeTab === 'logs' && <DeliveryLogs channels={channels ?? []} />}
+      {currentTab === 'logs' && <DeliveryLogs channels={channels ?? []} />}
 
-      {activeTab === 'channels' && (
+      {currentTab === 'channels' && (
         <>
           {/* Form */}
           {(showForm || editId) && isAdmin && (
@@ -605,6 +579,17 @@ export default function NotificationChannels() {
                       <input
                         value={form.smtpUser || ''}
                         onChange={e => setForm(f => ({ ...f, smtpUser: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">SMTP Password</label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value={form.smtpPass || ''}
+                        onChange={e => setForm(f => ({ ...f, smtpPass: e.target.value }))}
+                        placeholder={editId ? 'Leave masked to keep existing password' : 'SMTP app password'}
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     </div>

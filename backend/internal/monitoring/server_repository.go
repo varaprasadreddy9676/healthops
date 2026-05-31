@@ -372,52 +372,55 @@ func (a mongoSingleResultAdapter) Err() error {
 }
 
 type mongoServerDocument struct {
-	ID          string   `bson:"_id"`
-	Name        string   `bson:"name"`
-	Host        string   `bson:"host"`
-	Port        int      `bson:"port,omitempty"`
-	User        string   `bson:"user"`
-	KeyPath     string   `bson:"keyPath,omitempty"`
-	KeyEnv      string   `bson:"keyEnv,omitempty"`
-	Password    string   `bson:"password,omitempty"`
-	PasswordEnc string   `bson:"passwordEnc,omitempty"`
-	PasswordEnv string   `bson:"passwordEnv,omitempty"`
-	Tags        []string `bson:"tags,omitempty"`
-	Enabled     *bool    `bson:"enabled,omitempty"`
+	ID                 string   `bson:"_id"`
+	Name               string   `bson:"name"`
+	Host               string   `bson:"host"`
+	Port               int      `bson:"port,omitempty"`
+	User               string   `bson:"user"`
+	KeyPath            string   `bson:"keyPath,omitempty"`
+	KeyEnv             string   `bson:"keyEnv,omitempty"`
+	Password           string   `bson:"password,omitempty"`
+	PasswordEnc        string   `bson:"passwordEnc,omitempty"`
+	PasswordEnv        string   `bson:"passwordEnv,omitempty"`
+	HostKeyFingerprint string   `bson:"hostKeyFingerprint,omitempty"`
+	Tags               []string `bson:"tags,omitempty"`
+	Enabled            *bool    `bson:"enabled,omitempty"`
 }
 
 func mongoServerDocumentFromRemoteServer(server RemoteServer) mongoServerDocument {
 	server = cloneRemoteServer(server)
 	return mongoServerDocument{
-		ID:          server.ID,
-		Name:        server.Name,
-		Host:        server.Host,
-		Port:        server.Port,
-		User:        server.User,
-		KeyPath:     server.KeyPath,
-		KeyEnv:      server.KeyEnv,
-		Password:    server.Password,
-		PasswordEnc: server.PasswordEnc,
-		PasswordEnv: server.PasswordEnv,
-		Tags:        cloneStringSlice(server.Tags),
-		Enabled:     cloneBoolPtr(server.Enabled),
+		ID:                 server.ID,
+		Name:               server.Name,
+		Host:               server.Host,
+		Port:               server.Port,
+		User:               server.User,
+		KeyPath:            server.KeyPath,
+		KeyEnv:             server.KeyEnv,
+		Password:           server.Password,
+		PasswordEnc:        server.PasswordEnc,
+		PasswordEnv:        server.PasswordEnv,
+		HostKeyFingerprint: server.HostKeyFingerprint,
+		Tags:               cloneStringSlice(server.Tags),
+		Enabled:            cloneBoolPtr(server.Enabled),
 	}
 }
 
 func (d mongoServerDocument) toRemoteServer() RemoteServer {
 	server := RemoteServer{
-		ID:          d.ID,
-		Name:        d.Name,
-		Host:        d.Host,
-		Port:        d.Port,
-		User:        d.User,
-		KeyPath:     d.KeyPath,
-		KeyEnv:      d.KeyEnv,
-		Password:    d.Password,
-		PasswordEnc: d.PasswordEnc,
-		PasswordEnv: d.PasswordEnv,
-		Tags:        cloneStringSlice(d.Tags),
-		Enabled:     cloneBoolPtr(d.Enabled),
+		ID:                 d.ID,
+		Name:               d.Name,
+		Host:               d.Host,
+		Port:               d.Port,
+		User:               d.User,
+		KeyPath:            d.KeyPath,
+		KeyEnv:             d.KeyEnv,
+		Password:           d.Password,
+		PasswordEnc:        d.PasswordEnc,
+		PasswordEnv:        d.PasswordEnv,
+		HostKeyFingerprint: d.HostKeyFingerprint,
+		Tags:               cloneStringSlice(d.Tags),
+		Enabled:            cloneBoolPtr(d.Enabled),
 	}
 	server.applyDefaults()
 	return server

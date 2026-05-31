@@ -131,6 +131,30 @@ func (m *mockStore) SetLastRun(t time.Time) error {
 	return nil
 }
 
+func waitForSchedulerResults(t *testing.T, store *mockStore, checkID string, want int, timeout time.Duration) int {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		count := countSchedulerResults(store, checkID)
+		if count >= want {
+			return count
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return countSchedulerResults(store, checkID)
+}
+
+func countSchedulerResults(store *mockStore, checkID string) int {
+	state := store.Snapshot()
+	count := 0
+	for _, result := range state.Results {
+		if result.CheckID == checkID {
+			count++
+		}
+	}
+	return count
+}
+
 // Test per-check interval scheduling
 func TestCheckScheduler_PerCheckIntervals(t *testing.T) {
 	tests := []struct {
@@ -383,13 +407,106 @@ func TestCheckScheduler_GracefulShutdown(t *testing.T) {
 		t.Errorf("Stop took too long: %v", duration)
 	}
 
-	// Verify timers are cleaned up
+	// Verify schedules are cleaned up
 	scheduler.mu.Lock()
-	timerCount := len(scheduler.timers)
+	scheduleCount := len(scheduler.schedules)
 	scheduler.mu.Unlock()
 
-	if timerCount != 0 {
-		t.Errorf("Expected 0 timers after stop, got %d", timerCount)
+	if scheduleCount != 0 {
+		t.Errorf("Expected 0 schedules after stop, got %d", scheduleCount)
+	}
+}
+
+func TestCheckScheduler_StopStartRecreatesContext(t *testing.T) {
+	check := CheckConfig{
+		ID:              "restart-check",
+		Name:            "Restart Check",
+		Type:            "scheduler-test",
+		Target:          "pass",
+		IntervalSeconds: 60,
+		Enabled:         boolPtr(true),
+	}
+
+	store := newMockStore([]CheckConfig{check})
+	cfg := &Config{CheckIntervalSeconds: 60, Workers: 1}
+	runner := NewRunner(cfg, store)
+	scheduler := NewCheckScheduler(cfg, store, runner, log.New(log.Default().Writer(), "", log.Flags()))
+
+	scheduler.Start()
+	if got := waitForSchedulerResults(t, store, check.ID, 1, time.Second); got < 1 {
+		t.Fatalf("expected initial run before stop, got %d", got)
+	}
+	scheduler.Stop()
+
+	scheduler.Start()
+	defer scheduler.Stop()
+	if got := waitForSchedulerResults(t, store, check.ID, 2, time.Second); got < 2 {
+		t.Fatalf("expected scheduler to run again after restart, got %d", got)
+	}
+}
+
+func TestCheckScheduler_RemoveScheduleCancelsLoop(t *testing.T) {
+	check := CheckConfig{
+		ID:              "remove-check",
+		Name:            "Remove Check",
+		Type:            "scheduler-test",
+		Target:          "pass",
+		IntervalSeconds: 1,
+		Enabled:         boolPtr(true),
+	}
+
+	store := newMockStore([]CheckConfig{check})
+	cfg := &Config{CheckIntervalSeconds: 60, Workers: 1}
+	runner := NewRunner(cfg, store)
+	scheduler := NewCheckScheduler(cfg, store, runner, log.New(log.Default().Writer(), "", log.Flags()))
+	scheduler.Start()
+	defer scheduler.Stop()
+
+	if got := waitForSchedulerResults(t, store, check.ID, 1, time.Second); got < 1 {
+		t.Fatalf("expected initial run before remove, got %d", got)
+	}
+	store.DeleteCheck(check.ID)
+	scheduler.RemoveSchedule(check.ID)
+
+	afterRemove := countSchedulerResults(store, check.ID)
+	time.Sleep(1200 * time.Millisecond)
+	if got := countSchedulerResults(store, check.ID); got != afterRemove {
+		t.Fatalf("expected removed schedule to stop at %d results, got %d", afterRemove, got)
+	}
+}
+
+func TestCheckScheduler_UpsertScheduleReplacesExistingLoop(t *testing.T) {
+	check := CheckConfig{
+		ID:              "upsert-check",
+		Name:            "Upsert Check",
+		Type:            "scheduler-test",
+		Target:          "pass",
+		IntervalSeconds: 1,
+		Enabled:         boolPtr(true),
+	}
+
+	store := newMockStore([]CheckConfig{check})
+	cfg := &Config{CheckIntervalSeconds: 60, Workers: 1}
+	runner := NewRunner(cfg, store)
+	scheduler := NewCheckScheduler(cfg, store, runner, log.New(log.Default().Writer(), "", log.Flags()))
+	scheduler.Start()
+	defer scheduler.Stop()
+
+	if got := waitForSchedulerResults(t, store, check.ID, 1, time.Second); got < 1 {
+		t.Fatalf("expected initial run before upsert, got %d", got)
+	}
+
+	for i := 0; i < 5; i++ {
+		store.UpsertCheck(check)
+		scheduler.UpsertSchedule(check)
+	}
+	time.Sleep(300 * time.Millisecond)
+	baseline := countSchedulerResults(store, check.ID)
+
+	time.Sleep(2200 * time.Millisecond)
+	delta := countSchedulerResults(store, check.ID) - baseline
+	if delta > 3 {
+		t.Fatalf("upsert leaked duplicate loops: got %d interval runs after replacement", delta)
 	}
 }
 
@@ -418,14 +535,14 @@ func TestCheckScheduler_RescheduleOnConfigChange(t *testing.T) {
 	scheduler.Start()
 	defer scheduler.Stop()
 
-	// Verify initial timer exists
+	// Verify initial schedule exists
 	scheduler.mu.Lock()
-	initialTimerCount := len(scheduler.timers)
-	_, hasCheck1 := scheduler.timers["check1"]
+	initialScheduleCount := len(scheduler.schedules)
+	_, hasCheck1 := scheduler.schedules["check1"]
 	scheduler.mu.Unlock()
 
-	if initialTimerCount != 1 || !hasCheck1 {
-		t.Errorf("Expected 1 timer for check1, got %d timers, hasCheck1=%v", initialTimerCount, hasCheck1)
+	if initialScheduleCount != 1 || !hasCheck1 {
+		t.Errorf("Expected 1 schedule for check1, got %d schedules, hasCheck1=%v", initialScheduleCount, hasCheck1)
 	}
 
 	// Add new check
@@ -442,28 +559,28 @@ func TestCheckScheduler_RescheduleOnConfigChange(t *testing.T) {
 	// Trigger reschedule
 	scheduler.RescheduleAll()
 
-	// Verify new timer exists
+	// Verify new schedule exists
 	scheduler.mu.Lock()
-	newTimerCount := len(scheduler.timers)
-	_, hasCheck2 := scheduler.timers["check2"]
+	newScheduleCount := len(scheduler.schedules)
+	_, hasCheck2 := scheduler.schedules["check2"]
 	scheduler.mu.Unlock()
 
-	if newTimerCount != 2 || !hasCheck2 {
-		t.Errorf("Expected 2 timers including check2, got %d timers, hasCheck2=%v", newTimerCount, hasCheck2)
+	if newScheduleCount != 2 || !hasCheck2 {
+		t.Errorf("Expected 2 schedules including check2, got %d schedules, hasCheck2=%v", newScheduleCount, hasCheck2)
 	}
 
 	// Delete check
 	store.DeleteCheck("check1")
 	scheduler.RescheduleAll()
 
-	// Verify timer is removed
+	// Verify schedule is removed
 	scheduler.mu.Lock()
-	finalTimerCount := len(scheduler.timers)
-	_, stillHasCheck1 := scheduler.timers["check1"]
+	finalScheduleCount := len(scheduler.schedules)
+	_, stillHasCheck1 := scheduler.schedules["check1"]
 	scheduler.mu.Unlock()
 
-	if finalTimerCount != 1 || stillHasCheck1 {
-		t.Errorf("Expected 1 timer without check1, got %d timers, stillHasCheck1=%v", finalTimerCount, stillHasCheck1)
+	if finalScheduleCount != 1 || stillHasCheck1 {
+		t.Errorf("Expected 1 schedule without check1, got %d schedules, stillHasCheck1=%v", finalScheduleCount, stillHasCheck1)
 	}
 }
 

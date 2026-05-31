@@ -86,6 +86,8 @@ Run HealthOps with MongoDB and persistent Docker volumes:
 
 ```bash
 HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-to-a-strong-password' \
+MONGO_INITDB_ROOT_PASSWORD='change-this-to-a-strong-mongo-root-password' \
+MONGODB_APP_PASSWORD='change-this-to-a-strong-mongo-app-password' \
 docker compose up -d --build
 ```
 
@@ -309,8 +311,16 @@ Production compose uses these key variables:
 | `HEALTHOPS_BOOTSTRAP_ADMIN_EMAIL` | No | `admin@healthops.local` | Admin email |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_RESET` | No | `false` | Reset admin password on startup; keep false in production |
 | `HEALTHOPS_PORT` | No | `8080` | Host port for the dashboard |
-| `HEALTHOPS_BIND` | No | `0.0.0.0` | Bind address; use `127.0.0.1` behind a local reverse proxy |
+| `HEALTHOPS_BIND` | No | `127.0.0.1` | Bind address; keep localhost behind a reverse proxy, or set `0.0.0.0` only when the host is already protected |
 | `HEALTHOPS_PUBLIC_URL` | No | empty | Public URL used in notification links |
+| `MONGO_INITDB_ROOT_USERNAME` | No | `healthops_root` | Root username for the bundled MongoDB container |
+| `MONGO_INITDB_ROOT_PASSWORD` | Yes | empty | Root password for the bundled MongoDB container |
+| `MONGODB_APP_USER` | No | `healthops_app` | MongoDB application user created on first startup |
+| `MONGODB_APP_PASSWORD` | Yes | empty | MongoDB application password used by HealthOps |
+| `MONGODB_URI` | No | bundled MongoDB URI | External MongoDB URI; leave blank for bundled MongoDB |
+| `MONGODB_USERNAME` | No | built from app Mongo credentials | Mongo username when credentials are kept outside the URI |
+| `MONGODB_PASSWORD` | No | built from app Mongo credentials | Mongo password when credentials are kept outside the URI |
+| `MONGODB_AUTH_SOURCE` | No | `MONGODB_DATABASE` | Mongo auth database for separate credentials |
 | `MONGODB_DATABASE` | No | `healthops` | Mongo database name |
 | `MONGODB_COLLECTION_PREFIX` | No | `healthops` | Mongo collection prefix |
 | `MYSQL_DSN` | No | empty | External MySQL DSN for monitored MySQL targets |
@@ -327,6 +337,7 @@ AI providers are normally configured in **Settings -> AI**. Bootstrap AI environ
 Before putting HealthOps on a real network:
 
 - Set a strong `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` on first run
+- Set strong unique MongoDB root and app passwords
 - Put HealthOps behind TLS, either through your reverse proxy or ingress
 - Set `HEALTHOPS_PUBLIC_URL`
 - Keep MongoDB on a private network
@@ -336,6 +347,7 @@ Before putting HealthOps on a real network:
 - Keep `HEALTHOPS_BOOTSTRAP_ADMIN_RESET=false`
 - Restrict command checks and remediation permissions to trusted operators
 - Review SSH host key fingerprints for monitored servers
+- Configure `HEALTHOPS_REMEDIATION_HTTP_ALLOW_HOSTS` before using HTTP remediation against private/internal hosts
 - Run `scripts/demo-scenario.sh smoke` against demo before exposing production
 
 Backup and restore helpers:
@@ -440,6 +452,9 @@ npm run dev
 Full app through Docker:
 
 ```bash
+HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-to-a-strong-password' \
+MONGO_INITDB_ROOT_PASSWORD='change-this-to-a-strong-mongo-root-password' \
+MONGODB_APP_PASSWORD='change-this-to-a-strong-mongo-app-password' \
 docker compose up -d --build
 docker compose -f compose.demo.yaml up -d --build
 ```

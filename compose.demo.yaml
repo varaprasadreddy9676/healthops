@@ -49,6 +49,8 @@ services:
       HEALTHOPS_BOOTSTRAP_AI_PROVIDER_BASE_URL: http://demo-ai-provider:9200/v1
       HEALTHOPS_BOOTSTRAP_AI_PROVIDER_MODEL: healthops-demo-ops-model
       HEALTHOPS_BOOTSTRAP_AI_PROVIDER_RESET: "true"
+      # Demo SSH containers generate host keys at runtime; production compose does not set this.
+      HEALTHOPS_ALLOW_INSECURE_SSH_HOSTKEY: "true"
     volumes:
       - healthops_demo_data:/app/data
       - ./backend/config/demo.json:/app/config/demo.json:ro

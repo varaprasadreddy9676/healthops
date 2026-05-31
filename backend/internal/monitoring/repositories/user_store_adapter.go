@@ -75,6 +75,9 @@ func (a *UserStoreAdapter) Get(id string) (*monitoring.User, bool) {
 	if err != nil {
 		return nil, false
 	}
+	if !u.Enabled {
+		return nil, false
+	}
 	return a.convertToMonitoringUser(u), true
 }
 
@@ -161,6 +164,7 @@ func (a *UserStoreAdapter) convertToMonitoringUser(u *User) *monitoring.User {
 		Role:         mapRoleToMonitoring(u.Role),
 		DisplayName:  u.DisplayName,
 		Email:        u.Email,
+		Enabled:      u.Enabled,
 		CreatedAt:    u.CreatedAt,
 		UpdatedAt:    u.UpdatedAt,
 	}

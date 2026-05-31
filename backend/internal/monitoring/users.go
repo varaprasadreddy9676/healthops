@@ -32,6 +32,7 @@ type User struct {
 	Role         string    `json:"role"`
 	DisplayName  string    `json:"displayName,omitempty"`
 	Email        string    `json:"email,omitempty"`
+	Enabled      bool      `json:"enabled"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
@@ -43,6 +44,7 @@ type userJSON struct {
 	Role         string    `json:"role"`
 	DisplayName  string    `json:"displayName,omitempty"`
 	Email        string    `json:"email,omitempty"`
+	Enabled      bool      `json:"enabled"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
@@ -162,9 +164,25 @@ func verifyJWT(token string) (*JWTClaims, error) {
 	return &claims, nil
 }
 
-// ExtractJWTClaims extracts JWT claims from the Authorization header
-// or from a "token" query parameter (for EventSource/SSE which cannot set headers).
+// ExtractJWTClaims extracts JWT claims from the Authorization header.
 func ExtractJWTClaims(r *http.Request) *JWTClaims {
+	return extractJWTClaims(r, false)
+}
+
+// ExtractJWTClaimsForSSE extracts JWT claims for SSE endpoints. Native
+// EventSource cannot set Authorization headers, so only known SSE paths may use
+// a query token.
+func ExtractJWTClaimsForSSE(r *http.Request) *JWTClaims {
+	if r == nil || r.URL == nil {
+		return nil
+	}
+	return extractJWTClaims(r, isJWTQueryTokenSSEPath(r.URL.Path))
+}
+
+func extractJWTClaims(r *http.Request, allowQueryToken bool) *JWTClaims {
+	if r == nil {
+		return nil
+	}
 	auth := r.Header.Get("Authorization")
 	if strings.HasPrefix(auth, "Bearer ") {
 		claims, err := verifyJWT(strings.TrimPrefix(auth, "Bearer "))
@@ -173,8 +191,11 @@ func ExtractJWTClaims(r *http.Request) *JWTClaims {
 		}
 		return claims
 	}
-	// Fallback: check query parameter (used by EventSource for SSE)
-	if tok := r.URL.Query().Get("token"); tok != "" {
+	if allowQueryToken {
+		tok := r.URL.Query().Get("token")
+		if tok == "" {
+			return nil
+		}
 		claims, err := verifyJWT(tok)
 		if err != nil {
 			return nil
@@ -182,6 +203,12 @@ func ExtractJWTClaims(r *http.Request) *JWTClaims {
 		return claims
 	}
 	return nil
+}
+
+func isJWTQueryTokenSSEPath(path string) bool {
+	return path == "/api/v1/events" ||
+		path == "/api/v1/mysql/live" ||
+		(strings.HasPrefix(path, "/api/v1/servers/") && strings.HasSuffix(path, "/live"))
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +241,7 @@ func NewUserStore(dataDir string) (*UserStore, error) {
 					Role:         r.Role,
 					DisplayName:  r.DisplayName,
 					Email:        r.Email,
+					Enabled:      true,
 					CreatedAt:    r.CreatedAt,
 					UpdatedAt:    r.UpdatedAt,
 				}
@@ -345,6 +373,7 @@ func (s *UserStore) Create(req CreateUserRequest) (*User, error) {
 		Role:         req.Role,
 		DisplayName:  req.DisplayName,
 		Email:        req.Email,
+		Enabled:      true,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}

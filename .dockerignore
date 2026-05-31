@@ -2,6 +2,11 @@
 .git
 .gitignore
 
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+
 # Documentation
 docs/
 
@@ -24,7 +29,6 @@ docker-compose.yml
 
 # Data and state
 backend/data/
-*.json
 
 # Test files
 *_test.go

@@ -2,8 +2,10 @@ package monitoring
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -360,5 +362,30 @@ func TestExtractActorFromRequest(t *testing.T) {
 	actor = ExtractActorFromRequest(req, cfg)
 	if actor != "unknown" {
 		t.Errorf("ExtractActorFromRequest() with no auth = %v, want 'unknown'", actor)
+	}
+}
+
+func TestExtractActorFromRequestUsesBearerJWTWhenLegacyAuthDisabled(t *testing.T) {
+	oldSecret := jwtSecret
+	jwtSecret = []byte(strings.Repeat("d", 32))
+	defer func() { jwtSecret = oldSecret }()
+
+	token, err := signJWT(JWTClaims{
+		UserID:   "user-123",
+		Username: "alice",
+		Role:     RoleAdmin,
+		Iat:      time.Now().Unix(),
+		Exp:      time.Now().Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("signJWT: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/checks", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	actor := ExtractActorFromRequest(req, &Config{})
+	if actor != "alice" {
+		t.Fatalf("actor = %q, want alice", actor)
 	}
 }

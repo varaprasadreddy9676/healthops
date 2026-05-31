@@ -72,7 +72,6 @@ type consecutiveCount struct {
 }
 
 func NewService(cfg *Config, store Store, logger *log.Logger) *Service {
-	hasLogger := logger != nil
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
@@ -101,15 +100,9 @@ func NewService(cfg *Config, store Store, logger *log.Logger) *Service {
 		)
 	}
 
-	// Initialize audit logger
-	if hasLogger {
-		auditRepo, err := NewFileAuditRepository("data/audit.json")
-		if err != nil {
-			logger.Printf("Warning: Failed to initialize audit logger: %v", err)
-		} else {
-			svc.auditLogger = NewAuditLogger(auditRepo, logger)
-		}
-	}
+	// Audit logging is wired explicitly by the entrypoint. Production uses the
+	// MongoDB-backed repository; tests may inject in-memory or file repositories
+	// with SetAuditLogger.
 
 	// Initialize alert rule engine with rules (loaded from file or defaults)
 	alertRules, _ := LoadRulesFromConfig(cfg)
@@ -603,7 +596,6 @@ func (s *Service) Run(ctx context.Context) error {
 	handler = maxBodyMiddleware(1<<20, handler)              // 1 MB request body limit
 	handler = httpx.RateLimit(3000, time.Minute, handler)    // 3000 API req/min per IP
 	handler = httpx.LoginRateLimit(10, time.Minute, handler) // 10 login attempts/min per IP
-	handler = httpx.SecurityHeaders(handler)                 // X-Content-Type-Options, X-Frame-Options, CSP
 	handler = metricsMiddleware(s.metrics, handler)
 	handler = loggingMiddleware(s.logger, handler)
 	if s.userStore != nil {
@@ -611,6 +603,7 @@ func (s *Service) Run(ctx context.Context) error {
 	} else {
 		handler = basicAuthMiddleware(s.cfg.Auth, handler)
 	}
+	handler = httpx.SecurityHeaders(handler) // Keep security headers on auth-generated 401/403 responses.
 
 	server := &http.Server{
 		Addr:              s.cfg.Server.Addr,

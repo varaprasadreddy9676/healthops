@@ -45,7 +45,10 @@ cd frontend && npm install && npm run build && cd ..
 
 # Start backend (serves frontend too)
 cd backend && \
-  MONGODB_URI=mongodb://localhost:27017 \
+  MONGODB_URI='mongodb://localhost:27017/healthops' \
+  MONGODB_USERNAME='healthops_app' \
+  MONGODB_PASSWORD='change-this-strong-mongo-app-password' \
+  MONGODB_AUTH_SOURCE='healthops' \
   HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
   FRONTEND_DIR=../frontend/dist \
   go run ./cmd/healthops
@@ -58,7 +61,10 @@ Open http://localhost:8080. Login with `admin` and the bootstrap password you se
 ```bash
 # Terminal 1: Start backend
 cd backend && \
-  MONGODB_URI=mongodb://localhost:27017 \
+  MONGODB_URI='mongodb://localhost:27017/healthops' \
+  MONGODB_USERNAME='healthops_app' \
+  MONGODB_PASSWORD='change-this-strong-mongo-app-password' \
+  MONGODB_AUTH_SOURCE='healthops' \
   HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
   FRONTEND_DIR=../frontend/dist \
   go run ./cmd/healthops
@@ -79,7 +85,10 @@ Frontend dev server runs on Vite's configured local port with hot reload. API ca
 # Clone and start
 git clone https://github.com/varaprasadreddy9676/healthops.git
 cd healthops
-HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' docker compose up -d --build
+HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
+MONGO_INITDB_ROOT_PASSWORD='change-this-strong-mongo-root-password' \
+MONGODB_APP_PASSWORD='change-this-strong-mongo-app-password' \
+docker compose up -d --build
 ```
 
 This starts:
@@ -93,6 +102,8 @@ Create a `.env` file in the project root:
 ```env
 # .env
 HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD=change-this-strong-password
+MONGO_INITDB_ROOT_PASSWORD=change-this-strong-mongo-root-password
+MONGODB_APP_PASSWORD=change-this-strong-mongo-app-password
 MONGODB_DATABASE=healthops
 MONGODB_COLLECTION_PREFIX=healthops
 ```
@@ -176,7 +187,10 @@ Environment=CONFIG_PATH=/opt/healthops/config/default.json
 Environment=DATA_DIR=/opt/healthops/data
 Environment=FRONTEND_DIR=/opt/healthops/frontend
 Environment=CORS_ORIGIN=https://monitor.yourdomain.com
-Environment=MONGODB_URI=mongodb://localhost:27017
+Environment=MONGODB_URI=mongodb://localhost:27017/healthops
+Environment=MONGODB_USERNAME=healthops_app
+Environment=MONGODB_PASSWORD=replace-with-secret-from-systemd-credential-or-env-file
+Environment=MONGODB_AUTH_SOURCE=healthops
 Environment=MONGODB_DATABASE=healthops
 Environment=MONGODB_COLLECTION_PREFIX=healthops
 Environment=HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD=replace-on-first-start
@@ -216,9 +230,14 @@ sudo systemctl status healthops
 | `CONFIG_PATH` | `config/default.json` | Path to the checks configuration file |
 | `DATA_DIR` | `data/` | Directory for encryption keys and JWT secrets |
 | `FRONTEND_DIR` | *(not set)* | Path to built frontend `dist/` folder. If unset, no frontend served |
-| `MONGODB_URI` | *(required)* | MongoDB connection string. HealthOps exits if this is not set |
+| `MONGODB_URI` | Built by compose when blank | External MongoDB connection string. HealthOps exits if no URI can be resolved |
+| `MONGODB_USERNAME` | Built by compose when blank | MongoDB username when credentials are provided separately from the URI |
+| `MONGODB_PASSWORD` | Built by compose when blank | MongoDB password when credentials are provided separately from the URI |
+| `MONGODB_AUTH_SOURCE` | `MONGODB_DATABASE` | Authentication database for `MONGODB_USERNAME`/`MONGODB_PASSWORD` |
 | `MONGODB_DATABASE` | `healthops` | MongoDB database name |
 | `MONGODB_COLLECTION_PREFIX` | `healthops` | Prefix for MongoDB collection names |
+| `MONGO_INITDB_ROOT_PASSWORD` | *(required for bundled MongoDB)* | Root password for the MongoDB container |
+| `MONGODB_APP_PASSWORD` | *(required for bundled MongoDB)* | Application MongoDB password used by HealthOps |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` | *(required on first run)* | Initial `admin` password. Can be blank after the admin exists |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_EMAIL` | `admin@healthops.local` | Initial admin email |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_RESET` | `false` | Reset admin password on startup; use only for controlled recovery |
@@ -781,34 +800,16 @@ curl -X POST http://localhost:8080/api/v1/ai/providers \
 | `data/.ai_enc_key` | AES-256-GCM key for AI provider secrets stored in MongoDB | If using AI |
 | `config/default.json` | First-run seed defaults | Useful, but not runtime source of truth after Mongo is seeded |
 
-### Backup Script
+### Docker Backup
 
 ```bash
-#!/bin/bash
-BACKUP_DIR="/backup/healthops/$(date +%Y%m%d-%H%M)"
-DATA_DIR="/opt/healthops/data"
-MONGODB_URI="${MONGODB_URI:-mongodb://localhost:27017}"
-MONGODB_DATABASE="${MONGODB_DATABASE:-healthops}"
-
-mkdir -p "$BACKUP_DIR"
-mongodump --uri="$MONGODB_URI" --db="$MONGODB_DATABASE" --archive="$BACKUP_DIR/mongodb.archive"
-cp "$DATA_DIR"/{.jwt_secret,.ai_enc_key} "$BACKUP_DIR/" 2>/dev/null
-cp /opt/healthops/config/default.json "$BACKUP_DIR/"
-
-# Keep last 30 backups
-cd /backup/healthops && ls -dt */ | tail -n +31 | xargs rm -rf
-
-echo "Backup complete: $BACKUP_DIR"
+scripts/healthops-mongo-backup.sh --output /backup/healthops
 ```
 
 ### Restore
 
 ```bash
-sudo systemctl stop healthops
-mongorestore --uri="$MONGODB_URI" --archive="/backup/healthops/YYYYMMDD-HHMM/mongodb.archive" --drop
-cp /backup/healthops/YYYYMMDD-HHMM/.jwt_secret /opt/healthops/data/ 2>/dev/null || true
-cp /backup/healthops/YYYYMMDD-HHMM/.ai_enc_key /opt/healthops/data/ 2>/dev/null || true
-sudo systemctl start healthops
+scripts/healthops-mongo-restore.sh --input /backup/healthops/YYYYMMDDTHHMMSSZ --yes
 ```
 
 ---

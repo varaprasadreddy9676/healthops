@@ -3,7 +3,9 @@ package monitoring
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestBasicAuthMiddleware_ValidAuth(t *testing.T) {
@@ -262,6 +264,186 @@ func TestBasicAuthMiddleware_DisabledAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthMiddleware_JWTQueryTokensAreLimitedToSSE(t *testing.T) {
+	oldSecret := jwtSecret
+	jwtSecret = []byte(strings.Repeat("a", 32))
+	defer func() { jwtSecret = oldSecret }()
+
+	token, err := signJWT(JWTClaims{
+		UserID:   "admin",
+		Username: "admin",
+		Role:     RoleAdmin,
+		Iat:      time.Now().Unix(),
+		Exp:      time.Now().Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("signJWT: %v", err)
+	}
+
+	store := &authTestUserStore{users: map[string]*User{
+		"admin": {
+			ID:       "admin",
+			Username: "admin",
+			Role:     RoleAdmin,
+			Enabled:  true,
+		},
+	}}
+	middleware := authMiddleware(AuthConfig{Enabled: true}, store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("success"))
+	}))
+
+	tests := []struct {
+		name       string
+		path       string
+		headerAuth bool
+		wantStatus int
+	}{
+		{name: "normal API accepts bearer header", path: "/api/v1/checks", headerAuth: true, wantStatus: http.StatusOK},
+		{name: "normal API rejects query token", path: "/api/v1/checks?token=" + token, wantStatus: http.StatusUnauthorized},
+		{name: "dashboard SSE accepts query token", path: "/api/v1/events?token=" + token, wantStatus: http.StatusOK},
+		{name: "mysql SSE accepts query token", path: "/api/v1/mysql/live?token=" + token, wantStatus: http.StatusOK},
+		{name: "server SSE accepts query token", path: "/api/v1/servers/linux-1/live?token=" + token, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			if tt.headerAuth {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			w := httptest.NewRecorder()
+
+			middleware.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", w.Code, tt.wantStatus, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAuthMiddleware_RechecksCurrentUserRole(t *testing.T) {
+	oldSecret := jwtSecret
+	jwtSecret = []byte(strings.Repeat("b", 32))
+	defer func() { jwtSecret = oldSecret }()
+
+	token, err := signJWT(JWTClaims{
+		UserID:   "ops-now",
+		Username: "ops-now",
+		Role:     RoleAdmin,
+		Iat:      time.Now().Unix(),
+		Exp:      time.Now().Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("signJWT: %v", err)
+	}
+
+	store := &authTestUserStore{users: map[string]*User{
+		"ops-now": {
+			ID:       "ops-now",
+			Username: "ops-now",
+			Role:     RoleOps,
+			Enabled:  true,
+		},
+	}}
+	middleware := authMiddleware(AuthConfig{Enabled: true}, store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/checks", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+
+	middleware.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+}
+
+func TestAuthMiddleware_CurrentUserRoleControlsAdminOnlyGET(t *testing.T) {
+	oldSecret := jwtSecret
+	jwtSecret = []byte(strings.Repeat("c", 32))
+	defer func() { jwtSecret = oldSecret }()
+
+	token, err := signJWT(JWTClaims{
+		UserID:   "demoted-admin",
+		Username: "demoted-admin",
+		Role:     RoleAdmin,
+		Iat:      time.Now().Unix(),
+		Exp:      time.Now().Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatalf("signJWT: %v", err)
+	}
+
+	store := &authTestUserStore{users: map[string]*User{
+		"demoted-admin": {
+			ID:       "demoted-admin",
+			Username: "demoted-admin",
+			Role:     RoleOps,
+			Enabled:  true,
+		},
+	}}
+
+	cfg := AuthConfig{Enabled: true, Username: "admin", Password: "secret"}
+	middleware := authMiddleware(cfg, store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !IsRequestAuthorized(cfg, r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/notification-logs", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+
+	middleware.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+}
+
+type authTestUserStore struct {
+	users map[string]*User
+}
+
+func (s *authTestUserStore) Authenticate(username, password string) (*User, error) {
+	return nil, http.ErrNoCookie
+}
+
+func (s *authTestUserStore) IsUsingDefaultCredentials() bool { return false }
+
+func (s *authTestUserStore) List() []User {
+	users := make([]User, 0, len(s.users))
+	for _, user := range s.users {
+		users = append(users, *user)
+	}
+	return users
+}
+
+func (s *authTestUserStore) Get(id string) (*User, bool) {
+	user, ok := s.users[id]
+	if !ok || !user.Enabled {
+		return nil, false
+	}
+	copy := *user
+	return &copy, true
+}
+
+func (s *authTestUserStore) Create(req CreateUserRequest) (*User, error) {
+	return nil, http.ErrNoCookie
+}
+
+func (s *authTestUserStore) Update(id string, req UpdateUserRequest) (*User, error) {
+	return nil, http.ErrNoCookie
+}
+
+func (s *authTestUserStore) Delete(id string) error { return http.ErrNoCookie }
 
 func TestParseBasicAuth(t *testing.T) {
 	tests := []struct {

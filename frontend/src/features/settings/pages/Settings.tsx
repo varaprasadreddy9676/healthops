@@ -17,6 +17,7 @@ import { ExportButton } from "@/shared/components/ExportButton"
 import { useConfirm } from "@/shared/components/ConfirmDialog"
 import { useToast } from "@/shared/components/Toast"
 import { cn } from "@/shared/lib/utils"
+import { api } from "@/shared/api/client"
 import type {
   CheckConfig, AlertRule, AlertCondition, AIProviderConfig,
   AIProviderType, RemoteServer, User, CreateUserRequest, UpdateUserRequest,
@@ -486,7 +487,7 @@ function UserModal({ user, onClose, onSaved }: { user: User | null; onClose: () 
 function emptyServer(): Partial<RemoteServer> {
   return {
     id: '', name: '', host: '', port: 22, user: 'root',
-    keyPath: '', keyEnv: '', password: '', passwordEnv: '',
+    keyPath: '', keyEnv: '', password: '', passwordEnv: '', hostKeyFingerprint: '',
     tags: [], enabled: true,
   }
 }
@@ -743,6 +744,10 @@ function ServerForm({ initial, isEdit, saving, onSave, onCancel }: {
               placeholder="SSH_PASSWORD" className={inputCls} />
           </Field>
         </div>
+        <Field label="Host Key Fingerprint" required hint="SHA-256 server host key fingerprint, for example SHA256:abc123...">
+          <input value={form.hostKeyFingerprint ?? ''} onChange={e => setForm(f => ({ ...f, hostKeyFingerprint: e.target.value }))}
+            placeholder="SHA256:..." className={inputCls} required />
+        </Field>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -795,7 +800,7 @@ function emptyCheck(): Partial<CheckConfig> {
     intervalSeconds: undefined, retryCount: 0, retryDelaySeconds: undefined,
     server: '', application: '', enabled: true, tags: [],
     mysql: { dsnEnv: '', host: '', port: 3306, username: '', password: '', database: '' },
-    ssh: { host: '', port: 22, user: '', keyPath: '', keyEnv: '', password: '', passwordEnv: '' },
+    ssh: { host: '', port: 22, user: '', keyPath: '', keyEnv: '', password: '', passwordEnv: '', hostKeyFingerprint: '' },
   }
 }
 
@@ -990,15 +995,10 @@ function CheckForm({ initial, isEdit, saving, servers, onSave, onCancel }: {
   const { data: channels } = useQuery({
     queryKey: ['notification-channels-raw'],
     queryFn: async () => {
-      const token = localStorage.getItem('healthops_token')
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
-      const res = await fetch('/api/v1/notification-channels', { headers })
-      if (!res.ok) return []
-      const body = await res.json()
-      return (body.data || []) as Array<{
+      return api.get<Array<{
         id: string; name: string; type: string; enabled: boolean;
         checkIds?: string[]; severities?: string[];
-      }>
+      }>>('/notification-channels').catch(() => [])
     },
   })
 
@@ -1243,6 +1243,11 @@ function CheckForm({ initial, isEdit, saving, servers, onSave, onCancel }: {
               }))} placeholder="SSH_PASSWORD" className={inputCls} />
             </Field>
           </div>
+          <Field label="Host Key Fingerprint" required hint="SHA-256 server host key fingerprint, for example SHA256:abc123...">
+            <input value={form.ssh?.hostKeyFingerprint ?? ''} onChange={e => setForm(f => ({
+              ...f, ssh: { ...f.ssh!, hostKeyFingerprint: e.target.value },
+            }))} placeholder="SHA256:..." className={inputCls} required />
+          </Field>
         </div>
       )}
 

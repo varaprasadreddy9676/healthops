@@ -88,6 +88,7 @@ export interface SSHCheckConfig {
   keyEnv?: string
   password?: string
   passwordEnv?: string
+  hostKeyFingerprint?: string
   metrics?: string[]
 }
 
@@ -480,6 +481,7 @@ export interface RemoteServer {
   keyEnv?: string
   password?: string
   passwordEnv?: string
+  hostKeyFingerprint?: string
   /** True when an encrypted password is stored on the backend. Outbound-only. */
   hasPassword?: boolean
   tags?: string[]

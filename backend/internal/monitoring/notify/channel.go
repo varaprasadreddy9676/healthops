@@ -137,6 +137,13 @@ func (c *NotificationChannelConfig) SafeView() NotificationChannelConfig {
 	if safe.RoutingKey != "" {
 		safe.RoutingKey = maskString(safe.RoutingKey)
 	}
+	if len(safe.Headers) > 0 {
+		maskedHeaders := make(map[string]string, len(safe.Headers))
+		for key := range safe.Headers {
+			maskedHeaders[key] = "••••••••"
+		}
+		safe.Headers = maskedHeaders
+	}
 	return safe
 }
 
@@ -318,6 +325,11 @@ func (s *NotificationChannelStore) Update(id string, ch NotificationChannelConfi
 			}
 			if ch.RoutingKey != "" && len(ch.RoutingKey) > 4 && ch.RoutingKey[4:8] == "••••" {
 				ch.RoutingKey = existing.RoutingKey
+			}
+			for key, value := range ch.Headers {
+				if value == "••••••••" {
+					ch.Headers[key] = existing.Headers[key]
+				}
 			}
 			s.channels[i] = ch
 			return s.save()

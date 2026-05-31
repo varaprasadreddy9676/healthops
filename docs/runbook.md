@@ -15,14 +15,21 @@
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `CONFIG_PATH` | No | `backend/config/default.json` | Path to configuration file |
-| `MONGODB_URI` | Yes for production | - | MongoDB connection string for primary persistence |
+| `MONGODB_URI` | Yes for source/external MongoDB | Built by compose | MongoDB connection string for primary persistence |
+| `MONGODB_USERNAME` | If using separate Mongo credentials | Built by compose | MongoDB username kept outside the URI |
+| `MONGODB_PASSWORD` | If using separate Mongo credentials | Built by compose | MongoDB password kept outside the URI |
+| `MONGODB_AUTH_SOURCE` | If using separate Mongo credentials | `MONGODB_DATABASE` | Mongo authentication database |
 | `MONGODB_DATABASE` | No | `healthops` | MongoDB database name |
 | `MONGODB_COLLECTION_PREFIX` | No | `healthops` | MongoDB collection prefix |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` | Yes on first Mongo-backed deployment | - | Strong temporary password used to create/reset the Mongo-backed `admin` user |
+| `MONGO_INITDB_ROOT_PASSWORD` | Yes for bundled Docker MongoDB | - | Root password for the bundled MongoDB container |
+| `MONGODB_APP_PASSWORD` | Yes for bundled Docker MongoDB | - | App-user password used by HealthOps |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_EMAIL` | No | `admin@healthops.local` | Admin email used during bootstrap |
 | `HEALTHOPS_BOOTSTRAP_ADMIN_RESET` | No | `false` | Set to `true` only when intentionally resetting the admin password |
 
 For Docker/Mongo deployments, set `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` before the first start. HealthOps does not create default admin credentials automatically.
+
+For Docker Compose deployments, also set `MONGO_INITDB_ROOT_PASSWORD` and `MONGODB_APP_PASSWORD`, or use the production command from the README.
 
 ### Start the Service
 
@@ -31,13 +38,20 @@ For Docker/Mongo deployments, set `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` before th
 cd backend
 
 # Start the monitoring service
-MONGODB_URI=mongodb://localhost:27017 \
+MONGODB_URI='mongodb://localhost:27017/healthops' \
+MONGODB_USERNAME='healthops_app' \
+MONGODB_PASSWORD='change-this-strong-mongo-app-password' \
+MONGODB_AUTH_SOURCE='healthops' \
 HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
 go run ./cmd/healthops
 
 # Alternative: Build and run
 go build -o healthops ./cmd/healthops
-MONGODB_URI=mongodb://localhost:27017 ./healthops
+MONGODB_URI='mongodb://localhost:27017/healthops' \
+MONGODB_USERNAME='healthops_app' \
+MONGODB_PASSWORD='change-this-strong-mongo-app-password' \
+MONGODB_AUTH_SOURCE='healthops' \
+./healthops
 ```
 
 ### Verify Startup
@@ -411,41 +425,13 @@ The service automatically resolves incidents when the underlying check recovers:
 ### Backup Procedure
 
 ```bash
-# Create backup directory
-mkdir -p /backup/health-monitor/$(date +%Y%m%d)
-
-# Copy configuration files
-cp backend/config/default.json /backup/health-monitor/$(date +%Y%m%d)/config.json
-
-# Copy local cryptographic keys
-cp backend/data/.jwt_secret /backup/health-monitor/$(date +%Y%m%d)/ 2>/dev/null || true
-cp backend/data/.ai_enc_key /backup/health-monitor/$(date +%Y%m%d)/ 2>/dev/null || true
-
-# Backup MongoDB primary persistence
-mongodump --uri="$MONGODB_URI" --db=healthops --archive=/backup/health-monitor/$(date +%Y%m%d)/mongodb.archive
-
-# Verify backup
-ls -la /backup/health-monitor/$(date +%Y%m%d)/
+scripts/healthops-mongo-backup.sh --output /backup/healthops
 ```
 
 ### Restore Procedure
 
 ```bash
-# Stop the service
-pkill healthops
-
-# Restore config
-cp /backup/health-monitor/YYYYMMDD/config.json backend/config/default.json
-
-# Restore local cryptographic keys
-cp /backup/health-monitor/YYYYMMDD/.jwt_secret backend/data/ 2>/dev/null || true
-cp /backup/health-monitor/YYYYMMDD/.ai_enc_key backend/data/ 2>/dev/null || true
-
-# Restore MongoDB primary persistence
-mongorestore --uri="$MONGODB_URI" --archive=/backup/health-monitor/YYYYMMDD/mongodb.archive --drop
-
-# Start the service
-cd backend && MONGODB_URI="$MONGODB_URI" go run ./cmd/healthops
+scripts/healthops-mongo-restore.sh --input /backup/healthops/YYYYMMDDTHHMMSSZ --yes
 ```
 
 ### Automated Backup Script
@@ -521,6 +507,9 @@ echo "Backup completed: $BACKUP_DIR/$DATE"
 ```json
 {
   "MONGODB_URI": "mongodb://localhost:27017/healthops",
+  "MONGODB_USERNAME": "healthops_app",
+  "MONGODB_PASSWORD": "stored in deployment secrets",
+  "MONGODB_AUTH_SOURCE": "healthops",
   "MONGODB_DATABASE": "healthops",
   "MONGODB_COLLECTION_PREFIX": "healthops"
 }

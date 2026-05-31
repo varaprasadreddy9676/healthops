@@ -10,9 +10,15 @@ export function useMySQLLive(enabled = true, interval = 3, checkId?: string) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const esRef = useRef<EventSource | null>(null)
+  const reconnectTimerRef = useRef<number | null>(null)
+  const mountedRef = useRef(false)
 
   const connect = useCallback(() => {
-    if (!enabled) return
+    if (!enabled || !mountedRef.current) return
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
     if (esRef.current) esRef.current.close()
 
     const token = localStorage.getItem('healthops_token')
@@ -24,6 +30,7 @@ export function useMySQLLive(enabled = true, interval = 3, checkId?: string) {
     esRef.current = es
 
     es.addEventListener('mysql_live', (event) => {
+      if (!mountedRef.current) return
       try {
         const data = JSON.parse(event.data) as MySQLLiveSnapshot
         setSnapshot(data)
@@ -37,6 +44,7 @@ export function useMySQLLive(enabled = true, interval = 3, checkId?: string) {
     })
 
     es.addEventListener('error', (event) => {
+      if (!mountedRef.current) return
       try {
         const data = JSON.parse((event as MessageEvent).data)
         setError(data.error || 'Connection error')
@@ -46,18 +54,28 @@ export function useMySQLLive(enabled = true, interval = 3, checkId?: string) {
     })
 
     es.onerror = () => {
+      if (!mountedRef.current) return
       setConnected(false)
       es.close()
-      setTimeout(connect, SSE_RECONNECT_DELAY)
+      reconnectTimerRef.current = window.setTimeout(connect, SSE_RECONNECT_DELAY)
     }
   }, [enabled, interval, checkId])
 
   useEffect(() => {
+    mountedRef.current = true
     if (enabled) {
       connect()
+    } else {
+      setConnected(false)
     }
     return () => {
+      mountedRef.current = false
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current)
+        reconnectTimerRef.current = null
+      }
       esRef.current?.close()
+      esRef.current = null
     }
   }, [connect, enabled])
 

@@ -206,5 +206,5 @@ func severityHasIncreased(old, new string) bool {
 
 // generateIncidentID generates a unique incident ID
 func generateIncidentID(checkID string, t time.Time) string {
-	return fmt.Sprintf("%s-%d", checkID, t.Unix())
+	return fmt.Sprintf("%s-%d", checkID, t.UnixNano())
 }

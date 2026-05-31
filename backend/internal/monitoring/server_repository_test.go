@@ -18,12 +18,13 @@ func TestMongoServerRepositoryCRUD(t *testing.T) {
 	repo := newMongoServerRepositoryWithCollection(newFakeServerCollection())
 
 	created, err := repo.Create(ctx, RemoteServer{
-		ID:       "validation",
-		Name:     "Validation",
-		Host:     "13.127.106.100",
-		User:     "sai",
-		Password: "sai@123",
-		Tags:     []string{"validation"},
+		ID:                 "validation",
+		Name:               "Validation",
+		Host:               "13.127.106.100",
+		User:               "sai",
+		Password:           "sai@123",
+		HostKeyFingerprint: "SHA256:test",
+		Tags:               []string{"validation"},
 	})
 	if err != nil {
 		t.Fatalf("create server: %v", err)
@@ -50,12 +51,13 @@ func TestMongoServerRepositoryCRUD(t *testing.T) {
 	}
 
 	updated, err := repo.Update(ctx, RemoteServer{
-		ID:          "validation",
-		Name:        "Validation",
-		Host:        "13.127.106.101",
-		User:        "sai",
-		PasswordEnv: "VALIDATION_SSH_PASSWORD",
-		Tags:        []string{"validation", "ssh"},
+		ID:                 "validation",
+		Name:               "Validation",
+		Host:               "13.127.106.101",
+		User:               "sai",
+		PasswordEnv:        "VALIDATION_SSH_PASSWORD",
+		HostKeyFingerprint: "SHA256:test",
+		Tags:               []string{"validation", "ssh"},
 	})
 	if err != nil {
 		t.Fatalf("update server: %v", err)
@@ -98,11 +100,12 @@ func TestMongoServerRepositoryTypedErrors(t *testing.T) {
 	}
 
 	if _, err := repo.Update(ctx, RemoteServer{
-		ID:       "missing",
-		Name:     "Missing",
-		Host:     "127.0.0.1",
-		User:     "root",
-		Password: "secret",
+		ID:                 "missing",
+		Name:               "Missing",
+		Host:               "127.0.0.1",
+		User:               "root",
+		Password:           "secret",
+		HostKeyFingerprint: "SHA256:test",
 	}); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("expected update missing to wrap ErrServerNotFound, got %v", err)
 	}
@@ -112,21 +115,23 @@ func TestMongoServerRepositoryTypedErrors(t *testing.T) {
 	}
 
 	if _, err := repo.Create(ctx, RemoteServer{
-		ID:       "production",
-		Name:     "Production",
-		Host:     "13.233.171.43",
-		User:     "sai",
-		Password: "Ubq@1234",
+		ID:                 "production",
+		Name:               "Production",
+		Host:               "13.233.171.43",
+		User:               "sai",
+		Password:           "Ubq@1234",
+		HostKeyFingerprint: "SHA256:test",
 	}); err != nil {
 		t.Fatalf("create production server: %v", err)
 	}
 
 	if _, err := repo.Create(ctx, RemoteServer{
-		ID:       "production",
-		Name:     "Production Duplicate",
-		Host:     "13.233.171.44",
-		User:     "sai",
-		Password: "Ubq@1234",
+		ID:                 "production",
+		Name:               "Production Duplicate",
+		Host:               "13.233.171.44",
+		User:               "sai",
+		Password:           "Ubq@1234",
+		HostKeyFingerprint: "SHA256:test",
 	}); !errors.Is(err, ErrServerExists) {
 		t.Fatalf("expected duplicate create to wrap ErrServerExists, got %v", err)
 	}
@@ -140,18 +145,20 @@ func TestMongoServerRepositorySeedIfEmpty(t *testing.T) {
 
 	seed := []RemoteServer{
 		{
-			ID:       "validation",
-			Name:     "Validation",
-			Host:     "13.127.106.100",
-			User:     "sai",
-			Password: "sai@123",
+			ID:                 "validation",
+			Name:               "Validation",
+			Host:               "13.127.106.100",
+			User:               "sai",
+			Password:           "sai@123",
+			HostKeyFingerprint: "SHA256:test",
 		},
 		{
-			ID:       "production",
-			Name:     "Production",
-			Host:     "13.233.171.43",
-			User:     "sai",
-			Password: "Ubq@1234",
+			ID:                 "production",
+			Name:               "Production",
+			Host:               "13.233.171.43",
+			User:               "sai",
+			Password:           "Ubq@1234",
+			HostKeyFingerprint: "SHA256:test",
 		},
 	}
 
@@ -168,11 +175,12 @@ func TestMongoServerRepositorySeedIfEmpty(t *testing.T) {
 	}
 
 	if err := repo.SeedIfEmpty(ctx, []RemoteServer{{
-		ID:       "ignored",
-		Name:     "Ignored",
-		Host:     "10.0.0.10",
-		User:     "sai",
-		Password: "ignored",
+		ID:                 "ignored",
+		Name:               "Ignored",
+		Host:               "10.0.0.10",
+		User:               "sai",
+		Password:           "ignored",
+		HostKeyFingerprint: "SHA256:test",
 	}}); err != nil {
 		t.Fatalf("seed non-empty repository should be no-op: %v", err)
 	}
@@ -194,18 +202,20 @@ func TestMongoServerRepositorySeedRejectsDuplicateIDs(t *testing.T) {
 
 	err := repo.SeedIfEmpty(ctx, []RemoteServer{
 		{
-			ID:       "dup",
-			Name:     "Duplicate One",
-			Host:     "10.0.0.1",
-			User:     "sai",
-			Password: "secret",
+			ID:                 "dup",
+			Name:               "Duplicate One",
+			Host:               "10.0.0.1",
+			User:               "sai",
+			Password:           "secret",
+			HostKeyFingerprint: "SHA256:test",
 		},
 		{
-			ID:       "dup",
-			Name:     "Duplicate Two",
-			Host:     "10.0.0.2",
-			User:     "sai",
-			Password: "secret",
+			ID:                 "dup",
+			Name:               "Duplicate Two",
+			Host:               "10.0.0.2",
+			User:               "sai",
+			Password:           "secret",
+			HostKeyFingerprint: "SHA256:test",
 		},
 	})
 	if err == nil {

@@ -68,11 +68,22 @@ func (a *ChannelStoreAdapter) Update(id string, ch notify.NotificationChannelCon
 		return err
 	}
 
-	merged := a.toNotify(*existing)
+	merged := mergeNotificationChannelUpdate(a.toNotify(*existing), ch)
+	repoChannel := a.toRepository(merged)
+	repoChannel.CreatedAt = existing.CreatedAt
+	return a.repo.Update(context.Background(), id, &repoChannel)
+}
+
+func mergeNotificationChannelUpdate(existing notify.NotificationChannelConfig, ch notify.NotificationChannelConfig) notify.NotificationChannelConfig {
+	merged := existing
+	safeExisting := existing.SafeView()
 	merged.Name = ch.Name
 	merged.Type = ch.Type
 	merged.Enabled = ch.Enabled
 	merged.WebhookURL = ch.WebhookURL
+	if ch.WebhookURL != "" && ch.WebhookURL == safeExisting.WebhookURL {
+		merged.WebhookURL = existing.WebhookURL
+	}
 	merged.Email = ch.Email
 	merged.SMTPHost = ch.SMTPHost
 	merged.SMTPPort = ch.SMTPPort
@@ -88,6 +99,11 @@ func (a *ChannelStoreAdapter) Update(id string, ch notify.NotificationChannelCon
 	merged.MinConsecutiveFailures = ch.MinConsecutiveFailures
 	merged.NotifyOnResolve = ch.NotifyOnResolve
 	merged.Headers = cloneStringMap(ch.Headers)
+	for key, value := range merged.Headers {
+		if isMaskedSecret(value) {
+			merged.Headers[key] = existing.Headers[key]
+		}
+	}
 	merged.BodyTemplate = ch.BodyTemplate
 	merged.CreatedAt = existing.CreatedAt
 
@@ -110,9 +126,7 @@ func (a *ChannelStoreAdapter) Update(id string, ch notify.NotificationChannelCon
 		merged.RoutingKey = ""
 	}
 
-	repoChannel := a.toRepository(merged)
-	repoChannel.CreatedAt = existing.CreatedAt
-	return a.repo.Update(context.Background(), id, &repoChannel)
+	return merged
 }
 
 func (a *ChannelStoreAdapter) Delete(id string) error {

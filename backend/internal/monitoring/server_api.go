@@ -430,15 +430,16 @@ func (s *Service) buildAutoSSHCheck(srv RemoteServer) CheckConfig {
 		Enabled:        &enabled,
 		Tags:           srv.Tags,
 		SSH: &SSHCheckConfig{
-			Host:        srv.Host,
-			Port:        srv.Port,
-			User:        srv.User,
-			KeyPath:     srv.KeyPath,
-			KeyEnv:      srv.KeyEnv,
-			Password:    srv.Password,
-			PasswordEnc: srv.PasswordEnc,
-			PasswordEnv: srv.PasswordEnv,
-			Metrics:     []string{}, // empty = collect all metrics
+			Host:               srv.Host,
+			Port:               srv.Port,
+			User:               srv.User,
+			KeyPath:            srv.KeyPath,
+			KeyEnv:             srv.KeyEnv,
+			Password:           srv.Password,
+			PasswordEnc:        srv.PasswordEnc,
+			PasswordEnv:        srv.PasswordEnv,
+			HostKeyFingerprint: srv.HostKeyFingerprint,
+			Metrics:            []string{}, // empty = collect all metrics
 		},
 	}
 }

@@ -23,19 +23,20 @@ type Config struct {
 // RemoteServer defines SSH connection details for a managed server.
 // Checks can reference a server by ID to run remotely via SSH.
 type RemoteServer struct {
-	ID          string   `json:"id" bson:"id"`
-	Name        string   `json:"name" bson:"name"`
-	Host        string   `json:"host" bson:"host"`
-	Port        int      `json:"port,omitempty" bson:"port,omitempty"`
-	User        string   `json:"user" bson:"user"`
-	KeyPath     string   `json:"keyPath,omitempty" bson:"keyPath,omitempty"`
-	KeyEnv      string   `json:"keyEnv,omitempty" bson:"keyEnv,omitempty"`
-	Password    string   `json:"password,omitempty" bson:"-"`    // inbound only; never persisted plaintext
-	PasswordEnc string   `json:"-" bson:"passwordEnc,omitempty"` // AES-256-GCM ciphertext at rest
-	PasswordEnv string   `json:"passwordEnv,omitempty" bson:"passwordEnv,omitempty"`
-	HasPassword bool     `json:"hasPassword,omitempty" bson:"-"` // outbound only; true when PasswordEnc present
-	Tags        []string `json:"tags,omitempty" bson:"tags,omitempty"`
-	Enabled     *bool    `json:"enabled,omitempty" bson:"enabled,omitempty"`
+	ID                 string   `json:"id" bson:"id"`
+	Name               string   `json:"name" bson:"name"`
+	Host               string   `json:"host" bson:"host"`
+	Port               int      `json:"port,omitempty" bson:"port,omitempty"`
+	User               string   `json:"user" bson:"user"`
+	KeyPath            string   `json:"keyPath,omitempty" bson:"keyPath,omitempty"`
+	KeyEnv             string   `json:"keyEnv,omitempty" bson:"keyEnv,omitempty"`
+	Password           string   `json:"password,omitempty" bson:"-"`    // inbound only; never persisted plaintext
+	PasswordEnc        string   `json:"-" bson:"passwordEnc,omitempty"` // AES-256-GCM ciphertext at rest
+	PasswordEnv        string   `json:"passwordEnv,omitempty" bson:"passwordEnv,omitempty"`
+	HostKeyFingerprint string   `json:"hostKeyFingerprint,omitempty" bson:"hostKeyFingerprint,omitempty"`
+	HasPassword        bool     `json:"hasPassword,omitempty" bson:"-"` // outbound only; true when PasswordEnc present
+	Tags               []string `json:"tags,omitempty" bson:"tags,omitempty"`
+	Enabled            *bool    `json:"enabled,omitempty" bson:"enabled,omitempty"`
 }
 
 // IsEnabled returns whether the server is enabled (defaults to true).
@@ -46,14 +47,15 @@ func (s *RemoteServer) IsEnabled() bool {
 // ToSSHConfig converts a RemoteServer to SSHCheckConfig for SSH connections.
 func (s *RemoteServer) ToSSHConfig() *SSHCheckConfig {
 	return &SSHCheckConfig{
-		Host:        s.Host,
-		Port:        s.Port,
-		User:        s.User,
-		KeyPath:     s.KeyPath,
-		KeyEnv:      s.KeyEnv,
-		Password:    s.Password,
-		PasswordEnc: s.PasswordEnc,
-		PasswordEnv: s.PasswordEnv,
+		Host:               s.Host,
+		Port:               s.Port,
+		User:               s.User,
+		KeyPath:            s.KeyPath,
+		KeyEnv:             s.KeyEnv,
+		Password:           s.Password,
+		PasswordEnc:        s.PasswordEnc,
+		PasswordEnv:        s.PasswordEnv,
+		HostKeyFingerprint: s.HostKeyFingerprint,
 	}
 }
 

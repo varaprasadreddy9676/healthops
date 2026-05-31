@@ -38,7 +38,10 @@ Use this checklist before tagging or announcing a public production release.
 
 - [ ] Production compose boots:
   ```bash
-  HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' docker compose up -d --build
+  HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
+  MONGO_INITDB_ROOT_PASSWORD='change-this-strong-mongo-root-password' \
+  MONGODB_APP_PASSWORD='change-this-strong-mongo-app-password' \
+  docker compose up -d --build
   curl http://localhost:8080/healthz
   docker compose down
   ```
@@ -54,12 +57,15 @@ Use this checklist before tagging or announcing a public production release.
 ## 3. Security Verification
 
 - [ ] `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` is set only through deployment secrets or environment.
+- [ ] `MONGO_INITDB_ROOT_PASSWORD` and `MONGODB_APP_PASSWORD` are strong unique values.
 - [ ] `HEALTHOPS_BOOTSTRAP_ADMIN_RESET=false` for normal production operation.
 - [ ] MongoDB is private to the host/network and backed up.
 - [ ] `data/.jwt_secret` and `data/.ai_enc_key` are backed up securely.
 - [ ] TLS is terminated by a reverse proxy or load balancer.
 - [ ] At least one notification channel is configured and tested.
 - [ ] AI provider keys are configured through Settings/API and never committed.
+- [ ] SSH checks and remote servers use verified `hostKeyFingerprint` values.
+- [ ] HTTP remediation private targets are explicitly allowlisted with `HEALTHOPS_REMEDIATION_HTTP_ALLOW_HOSTS`.
 - [ ] Any key pasted into chat, issues, docs, screenshots, or demos is rotated before release.
 
 ## 4. Release Sign-Off

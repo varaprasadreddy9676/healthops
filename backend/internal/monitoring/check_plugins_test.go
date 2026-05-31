@@ -728,10 +728,22 @@ func TestSSHPluginValidation(t *testing.T) {
 		t.Fatal("expected error for missing auth")
 	}
 
-	// Valid
+	// Missing host key fingerprint
 	err = executor.Validate(&CheckConfig{Type: "ssh", SSH: &SSHCheckConfig{Host: "server", User: "root", KeyPath: "/key"}}, &Config{})
+	if err == nil {
+		t.Fatal("expected error for missing host key fingerprint")
+	}
+
+	// Valid
+	err = executor.Validate(&CheckConfig{Type: "ssh", SSH: &SSHCheckConfig{Host: "server", User: "root", KeyPath: "/key", HostKeyFingerprint: "SHA256:abc123"}}, &Config{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+
+	t.Setenv("HEALTHOPS_ALLOW_INSECURE_SSH_HOSTKEY", "true")
+	err = executor.Validate(&CheckConfig{Type: "ssh", SSH: &SSHCheckConfig{Host: "server", User: "root", KeyPath: "/key"}}, &Config{})
+	if err != nil {
+		t.Fatalf("expected demo insecure host key override to validate: %v", err)
 	}
 }
 

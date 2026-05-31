@@ -78,8 +78,8 @@ export default function App() {
             <Route path="remediation" element={<Remediation />} />
             <Route path="logs" element={<Logs />} />
             <Route path="logs/:id" element={<LogFamilyDetail />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="users" element={<UserManagement />} />
+            <Route path="settings" element={<AdminOnlyRoute><Settings /></AdminOnlyRoute>} />
+            <Route path="users" element={<AdminOnlyRoute><UserManagement /></AdminOnlyRoute>} />
             <Route path="notifications" element={<NotificationChannels />} />
             <Route path="help" element={<HelpPage />} />
             <Route path="help/:slug" element={<HelpPage />} />
@@ -97,6 +97,14 @@ function AIOnlyRoute({ children }: { children: ReactNode }) {
 
   if (isLoading) return <LoadingState message="Loading…" />
   if (!isAIAvailable) return <Navigate to="/" replace />
+
+  return <>{children}</>
+}
+
+function AdminOnlyRoute({ children }: { children: ReactNode }) {
+  const { isAdmin } = useAuth()
+
+  if (!isAdmin) return <Navigate to="/" replace />
 
   return <>{children}</>
 }

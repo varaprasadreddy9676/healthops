@@ -60,3 +60,28 @@ func TestChannelStoreAdapterRoundTrip(t *testing.T) {
 		t.Fatalf("slice fields mismatch: got %+v want %+v", got, src)
 	}
 }
+
+func TestMergeNotificationChannelUpdatePreservesSafeWebhookURL(t *testing.T) {
+	existing := notify.NotificationChannelConfig{
+		ID:         "slack-prod",
+		Name:       "Slack Prod",
+		Type:       notify.ChannelSlack,
+		Enabled:    true,
+		WebhookURL: "https://hooks.slack.com/services/T00000000/B00000000/very-secret-token",
+		Headers:    map[string]string{"Authorization": "Bearer secret"},
+	}
+	safe := existing.SafeView()
+	safe.Name = "Slack Production"
+
+	merged := mergeNotificationChannelUpdate(existing, safe)
+
+	if merged.WebhookURL != existing.WebhookURL {
+		t.Fatalf("webhook URL was not preserved: got %q want %q", merged.WebhookURL, existing.WebhookURL)
+	}
+	if merged.Headers["Authorization"] != existing.Headers["Authorization"] {
+		t.Fatalf("masked header was not preserved")
+	}
+	if merged.Name != "Slack Production" {
+		t.Fatalf("name = %q, want updated value", merged.Name)
+	}
+}

@@ -16,6 +16,7 @@ import { ErrorState } from "@/shared/components/ErrorState"
 import { ResponseTimeChart } from "@/shared/charts/ResponseTimeChart"
 import { formatDuration, formatUptime, relativeTime, checkTypeLabel, incidentMessageSummary } from "@/shared/lib/utils"
 import { REFETCH_INTERVAL } from "@/shared/lib/constants"
+import { api } from "@/shared/api/client"
 import type { CheckConfig, CheckResult } from "@/shared/types"
 
 function exactTime(s: string): string {
@@ -155,16 +156,12 @@ interface NotificationChannel {
   checkIds?: string[]
 }
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('healthops_token')
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
 async function fetchChannels(): Promise<NotificationChannel[]> {
-  const res = await fetch('/api/v1/notification-channels', { headers: authHeaders() })
-  if (!res.ok) return []
-  const body = await res.json()
-  return body.data || []
+  try {
+    return await api.get<NotificationChannel[]>('/notification-channels')
+  } catch {
+    return []
+  }
 }
 
 export default function CheckDetail() {

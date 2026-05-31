@@ -49,6 +49,12 @@ func main() {
 	}
 	mongoDB := envOrDefault("MONGODB_DATABASE", "healthops")
 	mongoPrefix := envOrDefault("MONGODB_COLLECTION_PREFIX", "healthops")
+	mongoUsername := os.Getenv("MONGODB_USERNAME")
+	mongoPassword := os.Getenv("MONGODB_PASSWORD")
+	mongoAuthSource := envOrDefault("MONGODB_AUTH_SOURCE", mongoDB)
+	if (mongoUsername == "") != (mongoPassword == "") {
+		logger.Fatalf("MONGODB_USERNAME and MONGODB_PASSWORD must be set together")
+	}
 
 	cfg, err := monitoring.LoadConfig(configPath)
 	if err != nil {
@@ -63,6 +69,13 @@ func main() {
 		SetServerSelectionTimeout(10 * time.Second).
 		SetConnectTimeout(10 * time.Second).
 		SetMaxPoolSize(100)
+	if mongoUsername != "" {
+		clientOpts.SetAuth(options.Credential{
+			AuthSource: mongoAuthSource,
+			Username:   mongoUsername,
+			Password:   mongoPassword,
+		})
+	}
 
 	mongoClient, connErr := mongo.Connect(clientOpts)
 	if connErr != nil {
@@ -95,7 +108,8 @@ func main() {
 	service := monitoring.NewService(cfg, store, logger)
 
 	// Set demo mode based on config file name
-	if strings.Contains(configPath, "demo.json") {
+	isDemoMode := strings.Contains(configPath, "demo.json")
+	if isDemoMode {
 		service.SetDemoMode(true)
 		logger.Printf("Demo mode enabled")
 	}
@@ -151,6 +165,15 @@ func main() {
 	}
 	service.SetUserStore(repositories.NewUserStoreAdapter(mongoUserRepo))
 	logger.Printf("User management initialized (MongoDB)")
+
+	// Initialize audit logging (MongoDB)
+	mongoAuditRepo, err := repositories.NewMongoAuditRepository(mongoClient, mongoDB, mongoPrefix)
+	if err != nil {
+		logger.Fatalf("init mongo audit repository: %v", err)
+	}
+	auditLogger := monitoring.NewAuditLogger(mongoAuditRepo, logger)
+	service.SetAuditLogger(auditLogger)
+	logger.Printf("Audit repository: MongoDB (collection %s_audit)", mongoPrefix)
 
 	// Initialize incident manager (MongoDB-backed)
 	var incidentRepo monitoring.IncidentRepository
@@ -283,88 +306,77 @@ func main() {
 	logger.Printf("Server metrics: MongoDB (collection %s_server_metrics)", mongoPrefix)
 	service.SetServerMetricsRepo(serverMetricsRepo)
 
-	// Initialize MySQL-specific repositories if mysql checks exist
-	hasMySQLChecks := false
 	var mysqlRepo monitoring.MySQLMetricsRepository
 	var pruneMySQLRepo monitoring.Prunable
-	for _, check := range cfg.Checks {
-		if check.Type == "mysql" {
-			hasMySQLChecks = true
-			break
-		}
+
+	mongoMySQL, err := repositories.NewMongoMySQLRepository(mongoClient, mongoDB, mongoPrefix)
+	if err != nil {
+		logger.Fatalf("init mongo mysql repository: %v", err)
 	}
+	mysqlRepo = mongoMySQL
+	pruneMySQLRepo = mongoMySQL
+	logger.Printf("MySQL repository: MongoDB (collections %s_mysql_samples, %s_mysql_deltas)", mongoPrefix, mongoPrefix)
 
-	if hasMySQLChecks {
-		mongoMySQL, err := repositories.NewMongoMySQLRepository(mongoClient, mongoDB, mongoPrefix)
+	sampler := mysql.NewLiveMySQLSampler()
+	service.Runner().SetMySQLSampler(sampler)
+	service.Runner().SetMySQLRepo(mysqlRepo)
+
+	// Initialize MySQL rule engine (MongoDB)
+	var ruleEngine *monitoring.MySQLRuleEngine
+	alertRuleRepo, err := repositories.NewMongoAlertRuleRepository(mongoURI, mongoDB, mongoPrefix)
+	if err != nil {
+		logger.Printf("Warning: Failed to init MongoDB alert rule repository: %v", err)
+		mysqlRules := monitoring.DefaultMySQLRules()
+		ruleEngine, err = monitoring.NewMySQLRuleEngine(mysqlRules, dataDir)
 		if err != nil {
-			logger.Fatalf("init mongo mysql repository: %v", err)
+			logger.Fatalf("init mysql rule engine: %v", err)
 		}
-		mysqlRepo = mongoMySQL
-		pruneMySQLRepo = mongoMySQL
-		logger.Printf("MySQL repository: MongoDB (collections %s_mysql_samples, %s_mysql_deltas)", mongoPrefix, mongoPrefix)
+	} else {
+		logger.Printf("MongoDB alert rule repository initialized")
+		// Seed default MySQL rules if empty
+		ruleCtx, ruleCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer ruleCancel()
 
-		sampler := mysql.NewLiveMySQLSampler()
-		service.Runner().SetMySQLSampler(sampler)
-		service.Runner().SetMySQLRepo(mysqlRepo)
-
-		// Initialize MySQL rule engine (MongoDB)
-		var ruleEngine *monitoring.MySQLRuleEngine
-		alertRuleRepo, err := repositories.NewMongoAlertRuleRepository(mongoURI, mongoDB, mongoPrefix)
-		if err != nil {
-			logger.Printf("Warning: Failed to init MongoDB alert rule repository: %v", err)
-			mysqlRules := monitoring.DefaultMySQLRules()
-			ruleEngine, err = monitoring.NewMySQLRuleEngine(mysqlRules, dataDir)
-			if err != nil {
-				logger.Fatalf("init mysql rule engine: %v", err)
-			}
-		} else {
-			logger.Printf("MongoDB alert rule repository initialized")
-			// Seed default MySQL rules if empty
-			ruleCtx, ruleCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer ruleCancel()
-
-			mysqlRules := monitoring.DefaultMySQLRules()
-			rules, err := alertRuleRepo.List(ruleCtx)
-			if err != nil || len(rules) == 0 {
-				logger.Printf("Seeding default MySQL alert rules to MongoDB")
-				for i := range mysqlRules {
-					if err := alertRuleRepo.Create(ruleCtx, &mysqlRules[i]); err != nil {
-						logger.Printf("Warning: Failed to seed rule %s: %v", mysqlRules[i].ID, err)
-					}
+		mysqlRules := monitoring.DefaultMySQLRules()
+		rules, err := alertRuleRepo.List(ruleCtx)
+		if err != nil || len(rules) == 0 {
+			logger.Printf("Seeding default MySQL alert rules to MongoDB")
+			for i := range mysqlRules {
+				if err := alertRuleRepo.Create(ruleCtx, &mysqlRules[i]); err != nil {
+					logger.Printf("Warning: Failed to seed rule %s: %v", mysqlRules[i].ID, err)
 				}
 			}
-			loadedRules, err := alertRuleRepo.List(ruleCtx)
-			if err != nil {
-				logger.Printf("Warning: Failed to load rules from MongoDB: %v", err)
-				loadedRules = mysqlRules
-			}
-			ruleEngine, err = monitoring.NewMySQLRuleEngine(loadedRules, dataDir)
-			if err != nil {
-				logger.Fatalf("init mysql rule engine: %v", err)
-			}
 		}
-
-		// Wire rule engine + incident manager + outbox + snapshots into runner
-		service.Runner().SetMySQLRuleEngine(ruleEngine)
-		service.Runner().SetIncidentManager(incidentManager)
-		service.Runner().SetNotificationOutbox(outbox)
-		service.Runner().SetSnapshotRepo(snapshotRepo)
-
-		// Set up MySQL API handler
-		var auditLogger *monitoring.AuditLogger // service creates its own; we pass nil and let it use the service's
-		mysqlAPIHandler := mysql.NewMySQLAPIHandler(mysqlRepo, snapshotRepo, outbox, aiQueue, auditLogger, cfg)
-		service.SetMySQLRoutes(mysqlAPIHandler)
-		service.SetSnapshotRepo(snapshotRepo)
-
-		logger.Printf("MySQL monitoring enabled")
+		loadedRules, err := alertRuleRepo.List(ruleCtx)
+		if err != nil {
+			logger.Printf("Warning: Failed to load rules from MongoDB: %v", err)
+			loadedRules = mysqlRules
+		}
+		ruleEngine, err = monitoring.NewMySQLRuleEngine(loadedRules, dataDir)
+		if err != nil {
+			logger.Fatalf("init mysql rule engine: %v", err)
+		}
 	}
+
+	// Wire rule engine + incident manager + outbox + snapshots into runner
+	service.Runner().SetMySQLRuleEngine(ruleEngine)
+	service.Runner().SetIncidentManager(incidentManager)
+	service.Runner().SetNotificationOutbox(outbox)
+	service.Runner().SetSnapshotRepo(snapshotRepo)
+
+	// Set up MySQL API handler
+	mysqlAPIHandler := mysql.NewMySQLAPIHandler(mysqlRepo, snapshotRepo, outbox, aiQueue, auditLogger, cfg)
+	service.SetMySQLRoutes(mysqlAPIHandler)
+	service.SetSnapshotRepo(snapshotRepo)
+
+	logger.Printf("MySQL monitoring enabled")
 
 	// Initialize retention job
 	retentionCfg := monitoring.DefaultRetentionConfig()
 	retentionJob := monitoring.NewRetentionJob(retentionCfg, logger)
 	retentionJob.Register("snapshots", pruneSnapshotRepo, retentionCfg.SnapshotRetentionDays)
 	if pruneMySQLRepo != nil {
-		retentionJob.Register("mysql_metrics", pruneMySQLRepo, retentionCfg.SnapshotRetentionDays)
+		retentionJob.Register("mysql_metrics", pruneMySQLRepo, retentionCfg.SampleRetentionDays)
 	}
 	retentionJob.Register("notifications", pruneOutbox, retentionCfg.NotificationRetentionDays)
 	retentionJob.Register("ai_queue", pruneAIQueue, retentionCfg.AIQueueRetentionDays)
@@ -395,7 +407,7 @@ func main() {
 		aiService.StartWorker()
 		defer aiService.StopWorker()
 
-		aiAPIHandler := ai.NewAIAPIHandler(aiService, aiConfigStore, nil, cfg)
+		aiAPIHandler := ai.NewAIAPIHandler(aiService, aiConfigStore, auditLogger, cfg)
 		if mysqlRepo != nil {
 			aiAPIHandler.SetMySQLRepo(mysqlRepo)
 		}
@@ -512,13 +524,7 @@ func main() {
 		registry.Register(evidence.NewServerMetricsProvider(serverMetricsRepo, store))
 		registry.Register(evidence.NewIncidentHistoryProvider(incidentRepo))
 
-		// Audit provider (MongoDB)
-		mongoAuditRepo, err := repositories.NewMongoAuditRepository(mongoClient, mongoDB, mongoPrefix)
-		if err != nil {
-			logger.Fatalf("init mongo audit repository: %v", err)
-		}
 		var auditRepo monitoring.AuditRepository = mongoAuditRepo
-		logger.Printf("Audit repository: MongoDB (collection %s_audit)", mongoPrefix)
 		registry.Register(evidence.NewAuditProvider(auditRepo))
 
 		contextBuilder := evidence.NewContextBuilder(registry, logger)
@@ -664,61 +670,7 @@ func main() {
 				}
 			})
 
-			// Seed demo remediation actions if none exist
-			existing, _ := remRepo.ListActions()
-			if len(existing) == 0 {
-				seedActions := []remediation.AllowedAction{
-					{
-						ID:             "restart-nginx",
-						Name:           "Restart Nginx",
-						Type:           remediation.ActionSSHCommand,
-						Command:        "service nginx restart",
-						TimeoutSeconds: 30,
-						Risk:           remediation.RiskLow,
-						Description:    "Restarts the Nginx web server via SSH",
-					},
-					{
-						ID:             "restart-python-http",
-						Name:           "Restart Python HTTP Server",
-						Type:           remediation.ActionSSHCommand,
-						Command:        "pkill -f 'http.server' && nohup python3 -m http.server 8000 &",
-						TimeoutSeconds: 15,
-						Risk:           remediation.RiskLow,
-						Description:    "Kills and restarts the Python HTTP server",
-					},
-					{
-						ID:             "restart-cron",
-						Name:           "Restart Cron Daemon",
-						Type:           remediation.ActionSSHCommand,
-						Command:        "service cron restart",
-						TimeoutSeconds: 15,
-						Risk:           remediation.RiskLow,
-						Description:    "Restarts the cron daemon via SSH",
-					},
-					{
-						ID:             "restart-mysql",
-						Name:           "Restart MySQL",
-						Type:           remediation.ActionSSHCommand,
-						Command:        "service mysql restart",
-						TimeoutSeconds: 60,
-						Risk:           remediation.RiskMedium,
-						Description:    "Restarts the MySQL database server",
-					},
-				}
-				for _, a := range seedActions {
-					if err := remRepo.CreateAction(a); err != nil {
-						logger.Printf("[remediation] failed to seed action %s: %v", a.ID, err)
-					}
-				}
-				// Enable engine with dry-run=false for demo
-				_ = remRepo.SaveConfig(remediation.GlobalConfig{
-					Enabled:          true,
-					DryRun:           false,
-					MaxConcurrent:    2,
-					OutputLimitBytes: 8192,
-				})
-				logger.Printf("Seeded %d demo remediation actions", len(seedActions))
-			}
+			seedDemoRemediationActionsIfEmpty(remRepo, isDemoMode, logger)
 
 			logger.Printf("Remediation engine initialized (AI available: %v)", aiService != nil)
 		}
@@ -873,6 +825,75 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func seedDemoRemediationActionsIfEmpty(repo remediation.Repository, demoMode bool, logger *log.Logger) {
+	existing, err := repo.ListActions()
+	if err != nil {
+		logger.Printf("[remediation] failed to inspect action registry: %v", err)
+		return
+	}
+	if len(existing) > 0 {
+		return
+	}
+	if !demoMode {
+		logger.Printf("[remediation] action registry is empty; production remediation remains disabled/dry-run until configured")
+		return
+	}
+
+	seedActions := []remediation.AllowedAction{
+		{
+			ID:             "restart-nginx",
+			Name:           "Restart Nginx",
+			Type:           remediation.ActionSSHCommand,
+			Command:        "service nginx restart",
+			TimeoutSeconds: 30,
+			Risk:           remediation.RiskLow,
+			Description:    "Restarts the Nginx web server via SSH",
+		},
+		{
+			ID:             "restart-python-http",
+			Name:           "Restart Python HTTP Server",
+			Type:           remediation.ActionSSHCommand,
+			Command:        "pkill -f 'http.server' && nohup python3 -m http.server 8000 &",
+			TimeoutSeconds: 15,
+			Risk:           remediation.RiskLow,
+			Description:    "Kills and restarts the Python HTTP server",
+		},
+		{
+			ID:             "restart-cron",
+			Name:           "Restart Cron Daemon",
+			Type:           remediation.ActionSSHCommand,
+			Command:        "service cron restart",
+			TimeoutSeconds: 15,
+			Risk:           remediation.RiskLow,
+			Description:    "Restarts the cron daemon via SSH",
+		},
+		{
+			ID:             "restart-mysql",
+			Name:           "Restart MySQL",
+			Type:           remediation.ActionSSHCommand,
+			Command:        "service mysql restart",
+			TimeoutSeconds: 60,
+			Risk:           remediation.RiskMedium,
+			Description:    "Restarts the MySQL database server",
+		},
+	}
+	for _, a := range seedActions {
+		if err := repo.CreateAction(a); err != nil {
+			logger.Printf("[remediation] failed to seed action %s: %v", a.ID, err)
+		}
+	}
+
+	if err := repo.SaveConfig(remediation.GlobalConfig{
+		Enabled:          true,
+		DryRun:           false,
+		MaxConcurrent:    2,
+		OutputLimitBytes: 8192,
+	}); err != nil {
+		logger.Printf("[remediation] failed to enable demo remediation config: %v", err)
+	}
+	logger.Printf("Seeded %d demo remediation actions", len(seedActions))
 }
 
 func bootstrapAIProviderFromEnv(store ai.AIConfigStoreInterface, logger *log.Logger) error {

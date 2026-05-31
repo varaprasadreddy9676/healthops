@@ -22,6 +22,7 @@ interface NavItem {
   path: string
   icon: IconName
   requiresAI?: boolean
+  requiresAdmin?: boolean
 }
 
 interface NavSection {
@@ -68,8 +69,8 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Configure',
     items: [
       { label: 'Notifications', path: '/notifications', icon: 'Bell' },
-      { label: 'Users', path: '/users', icon: 'Users' },
-      { label: 'Settings', path: '/settings', icon: 'Settings' },
+      { label: 'Users', path: '/users', icon: 'Users', requiresAdmin: true },
+      { label: 'Settings', path: '/settings', icon: 'Settings', requiresAdmin: true },
     ],
   },
 ]
@@ -82,7 +83,7 @@ interface Props {
 }
 
 export function Sidebar({ collapsed, mobileOpen, onCollapse, onMobileClose }: Props) {
-  const { user, logout } = useAuth()
+  const { user, logout, isAdmin } = useAuth()
   const { isAIAvailable } = useAIAvailability()
   const location = useLocation()
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({})
@@ -93,7 +94,11 @@ export function Sidebar({ collapsed, mobileOpen, onCollapse, onMobileClose }: Pr
 
   const sections = NAV_SECTIONS.map(section => ({
     ...section,
-    items: section.items.filter(item => !item.requiresAI || isAIAvailable),
+    items: section.items.filter(item => {
+      if (item.requiresAI && !isAIAvailable) return false
+      if (item.requiresAdmin && !isAdmin) return false
+      return true
+    }),
   })).filter(section => section.items.length > 0)
 
   return (

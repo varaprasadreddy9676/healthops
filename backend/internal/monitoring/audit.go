@@ -204,11 +204,32 @@ func generateAuditID() string {
 	return "audit-" + hex.EncodeToString(b)
 }
 
-// ExtractActorFromRequest extracts the actor from the request
-// Returns "system" if authentication is disabled, username otherwise
+// ExtractActorFromRequest extracts the actor from the request.
 func ExtractActorFromRequest(r *http.Request, cfg *Config) string {
-	if !cfg.Auth.Enabled {
-		return "system"
+	if currentUser, ok := AuthenticatedUserFromRequest(r); ok {
+		if currentUser.Username != "" {
+			return currentUser.Username
+		}
+		if currentUser.ID != "" {
+			return currentUser.ID
+		}
+	}
+
+	if claims := ExtractJWTClaims(r); claims != nil {
+		if claims.Username != "" {
+			return claims.Username
+		}
+		if claims.UserID != "" {
+			return claims.UserID
+		}
+	}
+	if claims := ExtractJWTClaimsForSSE(r); claims != nil {
+		if claims.Username != "" {
+			return claims.Username
+		}
+		if claims.UserID != "" {
+			return claims.UserID
+		}
 	}
 
 	// Extract username from Basic Auth
@@ -220,6 +241,10 @@ func ExtractActorFromRequest(r *http.Request, cfg *Config) string {
 	// Check for X-User header (for API keys or tokens)
 	if username := r.Header.Get("X-User"); username != "" {
 		return username
+	}
+
+	if cfg == nil || !cfg.Auth.Enabled {
+		return "system"
 	}
 
 	return "unknown"

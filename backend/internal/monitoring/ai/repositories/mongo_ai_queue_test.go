@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"health-ops/backend/internal/monitoring"
 	"health-ops/backend/internal/util/mongotest"
 )
@@ -75,6 +76,29 @@ func TestMongoAIQueue_ClaimPendingTransitions(t *testing.T) {
 	}
 }
 
+func TestMongoAIQueue_ReclaimsStaleProcessingItems(t *testing.T) {
+	repo := newTestAIQueue(t)
+	_ = repo.Enqueue("inc-stale", "v1")
+	if _, err := repo.ClaimPending(1); err != nil {
+		t.Fatalf("initial claim: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	staleClaim := time.Now().UTC().Add(-mongoAIQueueProcessingLease - time.Minute)
+	if _, err := repo.queueCollection.UpdateOne(ctx, bson.M{"_id": "inc-stale"}, bson.M{"$set": bson.M{"claimedAt": staleClaim}}); err != nil {
+		t.Fatalf("mark stale: %v", err)
+	}
+
+	claimed, err := repo.ClaimPending(1)
+	if err != nil {
+		t.Fatalf("reclaim: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].IncidentID != "inc-stale" {
+		t.Fatalf("expected stale item to be reclaimed, got %+v", claimed)
+	}
+}
+
 func TestMongoAIQueue_ClaimPendingRespectsLimit(t *testing.T) {
 	repo := newTestAIQueue(t)
 	for i := 0; i < 5; i++ {
@@ -126,11 +150,20 @@ func TestMongoAIQueue_CompleteRecordsResult(t *testing.T) {
 	}
 }
 
-func TestMongoAIQueue_CompleteMissingErrors(t *testing.T) {
+func TestMongoAIQueue_CompleteMissingStoresManualResult(t *testing.T) {
 	repo := newTestAIQueue(t)
-	err := repo.Complete("missing", monitoring.AIAnalysisResult{Analysis: "x"})
-	if err == nil {
-		t.Fatal("expected error completing missing item")
+	err := repo.Complete("manual-inc", monitoring.AIAnalysisResult{Analysis: "manual"})
+	if err != nil {
+		t.Fatalf("complete manual result: %v", err)
+	}
+
+	results := repo.GetResults("manual-inc")
+	if len(results) != 1 {
+		t.Fatalf("expected 1 manual result, got %d", len(results))
+	}
+	all := repo.AllItems()
+	if len(all) != 1 || all[0].Status != "completed" {
+		t.Fatalf("expected completed manual queue item, got %+v", all)
 	}
 }
 

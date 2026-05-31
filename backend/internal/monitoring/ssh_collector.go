@@ -14,12 +14,17 @@ import (
 )
 
 // makeHostKeyCallback returns a HostKeyCallback that either verifies the server's
-// public key SHA-256 fingerprint against the configured value, or logs a warning
-// and falls back to InsecureIgnoreHostKey when no fingerprint is configured.
+// public key SHA-256 fingerprint against the configured value, or explicitly
+// permits insecure demo-mode host key verification when enabled by environment.
 func makeHostKeyCallback(cfg *SSHCheckConfig) ssh.HostKeyCallback {
 	if cfg.HostKeyFingerprint == "" {
-		fmt.Fprintf(os.Stderr, "WARNING: SSH host key verification disabled for %s; set hostKeyFingerprint to prevent MitM attacks\n", cfg.Host)
-		return ssh.InsecureIgnoreHostKey() //nolint:gosec
+		if allowInsecureSSHHostKey() {
+			fmt.Fprintf(os.Stderr, "WARNING: SSH host key verification disabled for %s; set hostKeyFingerprint to prevent MitM attacks\n", cfg.Host)
+			return ssh.InsecureIgnoreHostKey() //nolint:gosec
+		}
+		return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			return fmt.Errorf("ssh hostKeyFingerprint is required for %s", hostname)
+		}
 	}
 	expected := cfg.HostKeyFingerprint
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {

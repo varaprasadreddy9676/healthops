@@ -8,7 +8,7 @@
 //
 // Usage:
 //
-//	MONGODB_URI=mongodb://localhost:27017 go run ./cmd/migrate-to-mongo \
+//	MONGODB_URI=mongodb://localhost:27017/healthops go run ./cmd/migrate-to-mongo \
 //	  --data-dir ./data \
 //	  --db healthops \
 //	  --prefix healthops

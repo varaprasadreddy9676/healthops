@@ -2,16 +2,19 @@
 #
 # SETUP INSTRUCTIONS:
 # 1. Create a .env file with required variables (see .env.example or docs/deployment-guide.md)
-# 2. Set HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD to a strong password
+# 2. Set HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD, MONGO_INITDB_ROOT_PASSWORD,
+#    and MONGODB_APP_PASSWORD to strong unique passwords
 # 3. Run: docker compose up -d
 # 4. Access the dashboard at http://localhost:8080 (or your configured port)
 #
 # REQUIRED ENVIRONMENT VARIABLES:
 #   HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD - Strong password for initial admin user (MUST BE SET)
+#   MONGO_INITDB_ROOT_PASSWORD - Strong MongoDB root password (MUST BE SET)
+#   MONGODB_APP_PASSWORD - Strong MongoDB application password (MUST BE SET)
 #
 # OPTIONAL ENVIRONMENT VARIABLES:
 #   HEALTHOPS_PORT - Port to bind HealthOps to (default: 8080)
-#   HEALTHOPS_BIND - Bind address (default: 0.0.0.0 for all interfaces; use 127.0.0.1 for localhost-only)
+#   HEALTHOPS_BIND - Bind address (default: 127.0.0.1 for reverse-proxy/localhost-only)
 #   HEALTHOPS_PUBLIC_URL - Public-facing URL for email notification links (e.g., https://healthops.example.com)
 #   HEALTHOPS_BOOTSTRAP_ADMIN_EMAIL - Admin user email (default: admin@healthops.local)
 #   MONGODB_DATABASE - MongoDB database name (default: healthops)
@@ -27,12 +30,16 @@ services:
   healthops:
     build: .
     ports:
-      - "${HEALTHOPS_BIND:-0.0.0.0}:${HEALTHOPS_PORT:-8080}:8080"
+      - "${HEALTHOPS_BIND:-127.0.0.1}:${HEALTHOPS_PORT:-8080}:8080"
     environment:
       CONFIG_PATH: /app/config/default.json
       DATA_DIR: /app/data
       FRONTEND_DIR: /app/frontend/dist
-      MONGODB_URI: mongodb://mongo:27017
+      # Keep credentials out of the URI so strong passwords with @:/#?% remain valid.
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/${MONGODB_DATABASE:-healthops}}
+      MONGODB_USERNAME: ${MONGODB_APP_USER:-healthops_app}
+      MONGODB_PASSWORD: ${MONGODB_APP_PASSWORD:?Set MONGODB_APP_PASSWORD in .env}
+      MONGODB_AUTH_SOURCE: ${MONGODB_DATABASE:-healthops}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-healthops}
       MONGODB_COLLECTION_PREFIX: ${MONGODB_COLLECTION_PREFIX:-healthops}
       # REQUIRED: Bootstrap admin password on first startup
@@ -71,8 +78,15 @@ services:
   # MongoDB persistence layer - required for all state (checks, incidents, results, AI queue)
   mongo:
     image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-healthops_root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_INITDB_ROOT_PASSWORD in .env}
+      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:-healthops}
+      MONGODB_APP_USER: ${MONGODB_APP_USER:-healthops_app}
+      MONGODB_APP_PASSWORD: ${MONGODB_APP_PASSWORD:?Set MONGODB_APP_PASSWORD in .env}
     volumes:
       - mongo_data:/data/db
+      - ./docker/mongo-init:/docker-entrypoint-initdb.d:ro
     restart: unless-stopped
     # Production resource limits - MongoDB typically needs more memory than HealthOps
     deploy:
@@ -84,7 +98,7 @@ services:
           cpus: "0.5"
           memory: 512M
     healthcheck:
-      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok" ]
+      test: [ "CMD-SHELL", "mongosh --quiet --username \"$${MONGO_INITDB_ROOT_USERNAME}\" --password \"$${MONGO_INITDB_ROOT_PASSWORD}\" --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\" | grep 1" ]
       interval: 10s
       timeout: 5s
       retries: 3

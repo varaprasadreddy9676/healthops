@@ -3,6 +3,8 @@ package monitoring
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 )
 
 type sshCheckExecutor struct{}
@@ -32,9 +34,16 @@ func (e *sshCheckExecutor) Validate(c *CheckConfig, cfg *Config) error {
 	if !hasKey && !hasPassword {
 		return fmt.Errorf("ssh auth required: set keyPath/keyEnv or password/passwordEnv")
 	}
+	if c.SSH.HostKeyFingerprint == "" && !allowInsecureSSHHostKey() {
+		return fmt.Errorf("ssh.hostKeyFingerprint is required for ssh checks")
+	}
 	return nil
 }
 
 func (e *sshCheckExecutor) Execute(ctx context.Context, r *Runner, check CheckConfig, result *CheckResult) error {
 	return r.runSSH(ctx, check, result)
+}
+
+func allowInsecureSSHHostKey() bool {
+	return strings.EqualFold(os.Getenv("HEALTHOPS_ALLOW_INSECURE_SSH_HOSTKEY"), "true")
 }

@@ -1,5 +1,5 @@
 # ---- Stage 1: Build frontend ----
-FROM node:26-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- Stage 2: Build backend ----
-FROM golang:1.26-alpine AS backend-builder
+FROM golang:1.25-alpine AS backend-builder
 WORKDIR /app
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
@@ -22,15 +22,16 @@ WORKDIR /app
 # Create non-root user
 RUN addgroup -g 1000 app && adduser -D -u 1000 -G app app
 
-# Copy backend binary and config
+# Copy backend binary, config, and runtime entrypoint
 COPY --from=backend-builder /app/healthops .
 COPY --from=backend-builder /app/config ./config/
+COPY docker/healthops-entrypoint.sh /usr/local/bin/healthops-entrypoint.sh
 
 # Copy frontend dist
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist/
 
 # Create data directory with correct ownership
-RUN mkdir -p data && chown -R app:app /app
+RUN mkdir -p data && chmod +x /usr/local/bin/healthops-entrypoint.sh && chown -R app:app /app
 
 ENV CONFIG_PATH=/app/config/default.json
 ENV DATA_DIR=/app/data
@@ -38,6 +39,4 @@ ENV FRONTEND_DIR=/app/frontend/dist
 
 EXPOSE 8080
 
-# Run healthops and tee stdout to a log file for the log freshness check
-# stdbuf ensures unbuffered output so the log file stays fresh
-CMD ["sh", "-c", "chown -R app:app /app/data && exec su-exec app sh -c './healthops 2>&1 | tee -a /app/data/healthops.log'"]
+ENTRYPOINT ["/usr/local/bin/healthops-entrypoint.sh"]

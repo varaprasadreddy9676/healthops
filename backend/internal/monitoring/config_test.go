@@ -68,6 +68,7 @@ func TestLoadConfigAppliesDefaults(t *testing.T) {
 }
 
 func TestDemoConfigLoads(t *testing.T) {
+	t.Setenv("HEALTHOPS_ALLOW_INSECURE_SSH_HOSTKEY", "true")
 	path := filepath.Join("..", "..", "config", "demo.json")
 	cfg, err := LoadConfig(path)
 	if err != nil {

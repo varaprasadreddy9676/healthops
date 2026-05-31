@@ -83,6 +83,9 @@ func (s *RemoteServer) validate() error {
 	if !hasKey && !hasPassword {
 		return fmt.Errorf("auth required: set keyPath/keyEnv or password/passwordEnv")
 	}
+	if s.HostKeyFingerprint == "" && !allowInsecureSSHHostKey() {
+		return fmt.Errorf("hostKeyFingerprint is required")
+	}
 	return nil
 }
 

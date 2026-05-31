@@ -646,24 +646,9 @@ func (h *AIAPIHandler) handleMySQLAIAsk(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Resolve target MySQL check: explicit checkId from request wins, else first enabled.
-	var checkID string
-	if strings.TrimSpace(req.CheckID) != "" && h.cfg != nil {
-		for _, c := range h.cfg.Checks {
-			if c.Type == "mysql" && c.ID == req.CheckID && (c.Enabled == nil || *c.Enabled) {
-				checkID = c.ID
-				break
-			}
-		}
-	}
-	if checkID == "" && h.cfg != nil {
-		for _, c := range h.cfg.Checks {
-			if c.Type == "mysql" && (c.Enabled == nil || *c.Enabled) {
-				checkID = c.ID
-				break
-			}
-		}
-	}
+	// Resolve target MySQL check from the persisted store. The seed config can
+	// be stale after first run because checks are managed through MongoDB.
+	checkID := h.resolveMySQLCheckID(req.CheckID)
 	if checkID == "" {
 		monitoring.WriteAPIError(w, http.StatusBadRequest, fmt.Errorf("no MySQL check configured"))
 		return
@@ -706,6 +691,30 @@ func (h *AIAPIHandler) handleMySQLAIAsk(w http.ResponseWriter, r *http.Request) 
 	}
 
 	monitoring.WriteAPIResponse(w, http.StatusOK, monitoring.NewAPIResponse(result))
+}
+
+func (h *AIAPIHandler) resolveMySQLCheckID(requestedID string) string {
+	var checks []monitoring.CheckConfig
+	if h.aiService != nil && h.aiService.store != nil {
+		checks = h.aiService.store.Snapshot().Checks
+	} else if h.cfg != nil {
+		checks = h.cfg.Checks
+	}
+
+	requestedID = strings.TrimSpace(requestedID)
+	if requestedID != "" {
+		for _, c := range checks {
+			if c.Type == "mysql" && c.ID == requestedID && (c.Enabled == nil || *c.Enabled) {
+				return c.ID
+			}
+		}
+	}
+	for _, c := range checks {
+		if c.Type == "mysql" && (c.Enabled == nil || *c.Enabled) {
+			return c.ID
+		}
+	}
+	return ""
 }
 
 // --- Key Rotation ---

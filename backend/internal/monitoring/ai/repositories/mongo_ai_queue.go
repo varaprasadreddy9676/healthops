@@ -17,7 +17,10 @@ import (
 // initialized with a mongo client.
 var ErrAIQueueRepoNotConfigured = errors.New("ai queue repository is not configured")
 
-const mongoAIQueueOpTimeout = 5 * time.Second
+const (
+	mongoAIQueueOpTimeout       = 5 * time.Second
+	mongoAIQueueProcessingLease = 15 * time.Minute
+)
 
 // MongoAIQueue implements monitoring.AIQueueRepository backed by MongoDB.
 //
@@ -165,10 +168,15 @@ func (r *MongoAIQueue) ClaimPending(limit int) ([]monitoring.AIQueueItem, error)
 	claimed := make([]monitoring.AIQueueItem, 0, limit)
 	for i := 0; i < limit; i++ {
 		now := time.Now().UTC()
+		staleBefore := now.Add(-mongoAIQueueProcessingLease)
 		var doc aiQueueDoc
 		err := r.queueCollection.FindOneAndUpdate(
 			ctx,
-			bson.M{"status": "pending"},
+			bson.M{"$or": []bson.M{
+				{"status": "pending"},
+				{"status": "processing", "claimedAt": bson.M{"$lt": staleBefore}},
+				{"status": "processing", "claimedAt": bson.M{"$exists": false}},
+			}},
 			bson.M{"$set": bson.M{"status": "processing", "claimedAt": now}},
 			options.FindOneAndUpdate().
 				SetSort(bson.D{{Key: "createdAt", Value: 1}}).
@@ -211,7 +219,23 @@ func (r *MongoAIQueue) Complete(incidentID string, result monitoring.AIAnalysisR
 		return fmt.Errorf("mark ai queue item completed %s: %w", incidentID, err)
 	}
 	if res.MatchedCount == 0 {
-		return fmt.Errorf("no pending/processing AI queue item for incident %s", incidentID)
+		_, err := r.queueCollection.UpdateOne(
+			ctx,
+			bson.M{"_id": incidentID},
+			bson.M{
+				"$set": bson.M{
+					"incidentId":    incidentID,
+					"status":        "completed",
+					"completedAt":   now,
+					"promptVersion": "manual",
+				},
+				"$setOnInsert": bson.M{"createdAt": now},
+			},
+			options.UpdateOne().SetUpsert(true),
+		)
+		if err != nil {
+			return fmt.Errorf("record completed ai queue item %s: %w", incidentID, err)
+		}
 	}
 
 	result.IncidentID = incidentID

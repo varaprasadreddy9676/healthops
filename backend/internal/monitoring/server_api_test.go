@@ -184,11 +184,12 @@ func TestHandleServersPostPersistsRepositoryAndSyncsCache(t *testing.T) {
 	service.SetServerRepo(repo)
 
 	body := mustMarshalJSON(t, RemoteServer{
-		ID:       "srv-1",
-		Name:     "Production",
-		Host:     "13.233.171.43",
-		User:     "sai",
-		Password: "secret",
+		ID:                 "srv-1",
+		Name:               "Production",
+		Host:               "13.233.171.43",
+		User:               "sai",
+		Password:           "secret",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/servers", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -217,20 +218,22 @@ func TestHandleServersPostPersistsRepositoryAndSyncsCache(t *testing.T) {
 
 func TestHandleServerByIDPutPersistsRepositoryAndPreservesMaskedPassword(t *testing.T) {
 	repo := newFakeServerRepository(RemoteServer{
-		ID:       "srv-1",
-		Name:     "Validation",
-		Host:     "13.127.106.100",
-		User:     "sai",
-		Password: "secret",
+		ID:                 "srv-1",
+		Name:               "Validation",
+		Host:               "13.127.106.100",
+		User:               "sai",
+		Password:           "secret",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	service := NewService(&Config{}, &fakeStore{}, nil)
 	service.SetServerRepo(repo)
 
 	body := mustMarshalJSON(t, RemoteServer{
-		Name:     "Validation Updated",
-		Host:     "13.127.106.100",
-		User:     "sai",
-		Password: "********",
+		Name:               "Validation Updated",
+		Host:               "13.127.106.100",
+		User:               "sai",
+		Password:           "********",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/servers/srv-1", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -297,10 +300,11 @@ func TestHandleServerByIDDeleteUsesStoreSnapshotChecks(t *testing.T) {
 
 func TestHandleServerByIDDeletePersistsRepositoryAndUpdatesCache(t *testing.T) {
 	repo := newFakeServerRepository(RemoteServer{
-		ID:   "srv-1",
-		Name: "Production",
-		Host: "13.233.171.43",
-		User: "sai",
+		ID:                 "srv-1",
+		Name:               "Production",
+		Host:               "13.233.171.43",
+		User:               "sai",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	service := NewService(&Config{
 		Servers: []RemoteServer{{
@@ -375,11 +379,12 @@ func TestHandleServersPostReturnsConflictWhenRepositoryAlreadyHasServer(t *testi
 	service.SetServerRepo(repo)
 
 	body, err := json.Marshal(RemoteServer{
-		ID:       "srv-1",
-		Name:     "Production",
-		Host:     "13.233.171.43",
-		User:     "sai",
-		Password: "secret",
+		ID:                 "srv-1",
+		Name:               "Production",
+		Host:               "13.233.171.43",
+		User:               "sai",
+		Password:           "secret",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	if err != nil {
 		t.Fatalf("marshal body: %v", err)
@@ -410,11 +415,12 @@ func TestHandleServersPostDoesNotMutateCacheWhenRepositoryIsUnavailable(t *testi
 	service.SetServerRepo(repo)
 
 	body := mustMarshalJSON(t, RemoteServer{
-		ID:          "srv-2",
-		Name:        "Validation",
-		Host:        "13.127.106.100",
-		User:        "sai",
-		PasswordEnv: "SSH_PASSWORD_VALIDATION",
+		ID:                 "srv-2",
+		Name:               "Validation",
+		Host:               "13.127.106.100",
+		User:               "sai",
+		PasswordEnv:        "SSH_PASSWORD_VALIDATION",
+		HostKeyFingerprint: "SHA256:test",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/servers", bytes.NewReader(body))
 	rec := httptest.NewRecorder()

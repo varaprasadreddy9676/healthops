@@ -101,13 +101,48 @@ func TestFileAIQueue_Complete(t *testing.T) {
 	}
 }
 
-func TestFileAIQueue_CompleteNotFound(t *testing.T) {
+func TestFileAIQueue_CompleteStoresManualResult(t *testing.T) {
 	dir := t.TempDir()
 	q, _ := NewFileAIQueue(dir)
 
-	err := q.Complete("nonexistent", monitoring.AIAnalysisResult{})
-	if err == nil {
-		t.Fatal("expected error for nonexistent incident")
+	err := q.Complete("manual-inc", monitoring.AIAnalysisResult{Analysis: "manual analysis"})
+	if err != nil {
+		t.Fatalf("complete manual result: %v", err)
+	}
+
+	results := q.GetResults("manual-inc")
+	if len(results) != 1 {
+		t.Fatalf("expected 1 manual result, got %d", len(results))
+	}
+	if results[0].IncidentID != "manual-inc" {
+		t.Fatalf("expected incident id to be set, got %q", results[0].IncidentID)
+	}
+	items := q.AllItems()
+	if len(items) != 1 || items[0].Status != "completed" {
+		t.Fatalf("expected completed manual queue item, got %+v", items)
+	}
+}
+
+func TestFileAIQueue_ReclaimsStaleProcessingItems(t *testing.T) {
+	dir := t.TempDir()
+	q, _ := NewFileAIQueue(dir)
+
+	_ = q.Enqueue("inc-stale", "v1")
+	if _, err := q.ClaimPending(1); err != nil {
+		t.Fatalf("initial claim: %v", err)
+	}
+
+	staleClaim := time.Now().UTC().Add(-fileAIQueueProcessingLease - time.Minute)
+	q.mu.Lock()
+	q.queue[0].ClaimedAt = &staleClaim
+	q.mu.Unlock()
+
+	claimed, err := q.ClaimPending(1)
+	if err != nil {
+		t.Fatalf("reclaim: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].IncidentID != "inc-stale" {
+		t.Fatalf("expected stale item to be reclaimed, got %+v", claimed)
 	}
 }
 

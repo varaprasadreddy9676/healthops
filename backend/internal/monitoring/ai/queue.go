@@ -30,6 +30,8 @@ type FileAIQueue struct {
 	results     []monitoring.AIAnalysisResult
 }
 
+const fileAIQueueProcessingLease = 15 * time.Minute
+
 // NewFileAIQueue creates a legacy file-backed AI queue (test-only).
 func NewFileAIQueue(dataDir string) (*FileAIQueue, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
@@ -89,8 +91,10 @@ func (q *FileAIQueue) ClaimPending(limit int) ([]monitoring.AIQueueItem, error) 
 	}
 
 	var claimed []monitoring.AIQueueItem
+	staleBefore := time.Now().UTC().Add(-fileAIQueueProcessingLease)
 	for i := range q.queue {
-		if q.queue[i].Status == "pending" {
+		isStaleProcessing := q.queue[i].Status == "processing" && (q.queue[i].ClaimedAt == nil || q.queue[i].ClaimedAt.Before(staleBefore))
+		if q.queue[i].Status == "pending" || isStaleProcessing {
 			now := time.Now().UTC()
 			q.queue[i].Status = "processing"
 			q.queue[i].ClaimedAt = &now
@@ -115,17 +119,31 @@ func (q *FileAIQueue) Complete(incidentID string, result monitoring.AIAnalysisRe
 	defer q.mu.Unlock()
 
 	found := false
+	foundIncident := false
 	for i := range q.queue {
-		if q.queue[i].IncidentID == incidentID && (q.queue[i].Status == "processing" || q.queue[i].Status == "pending") {
-			now := time.Now().UTC()
+		if q.queue[i].IncidentID != incidentID {
+			continue
+		}
+		foundIncident = true
+		now := time.Now().UTC()
+		if q.queue[i].Status == "processing" || q.queue[i].Status == "pending" {
 			q.queue[i].Status = "completed"
 			q.queue[i].CompletedAt = &now
 			found = true
 			break
 		}
+		if q.queue[i].Status == "completed" && q.queue[i].CompletedAt == nil {
+			q.queue[i].CompletedAt = &now
+		}
 	}
-	if !found {
-		return fmt.Errorf("no pending/processing AI queue item for incident %s", incidentID)
+	if !found && !foundIncident {
+		now := time.Now().UTC()
+		q.queue = append(q.queue, monitoring.AIQueueItem{
+			IncidentID:  incidentID,
+			Status:      "completed",
+			CreatedAt:   now,
+			CompletedAt: &now,
+		})
 	}
 
 	result.IncidentID = incidentID
