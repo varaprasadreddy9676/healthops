@@ -18,7 +18,7 @@ One Docker command for production. One Docker command for a realistic demo.
 
 <img src="docs/assets/healthops-demo.gif" alt="HealthOps demo showing Docker start, login, dashboard, RCA trigger, incident evidence, AI brief, and resolution workflow" width="900" />
 
-[Watch Full Demo](docs/assets/healthops-demo.mp4) | [Quick Start](#quick-start) | [Demo Scenarios](#demo-scenarios) | [AI Features](#ai-native-incident-workflow) | [API Docs](backend/docs/api-reference.md) | [Deployment Guide](docs/deployment-guide.md)
+[Watch Full Demo](docs/assets/healthops-demo.mp4) | [Quick Start](#quick-start) | [Demo Scenarios](#demo-scenarios) | [AI Features](#ai-native-incident-workflow) | [API Docs](backend/docs/api-reference.md) | [Deployment Guide](docs/deployment-guide.md) | [Support on Ko-fi](https://ko-fi.com/iamsai)
 
 </div>
 
@@ -544,6 +544,14 @@ docker compose -f compose.demo.yaml up -d --build
 - MongoDB-backed audit trail
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
+
+---
+
+## Support
+
+HealthOps is open source and maintained independently. If this project helps you or your team, you can support continued development here:
+
+[Support the maintainer on Ko-fi](https://ko-fi.com/iamsai)
 
 ---
 
