@@ -31,6 +31,33 @@ For Docker/Mongo deployments, set `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD` before th
 
 For Docker Compose deployments, also set `MONGO_INITDB_ROOT_PASSWORD` and `MONGODB_APP_PASSWORD`, or use the production command from the README.
 
+### Minimal Docker Operations
+
+For most self-hosted installs, the operational surface is intentionally small:
+
+```bash
+# Start or upgrade after pulling new code
+HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' \
+MONGO_INITDB_ROOT_PASSWORD='change-this-strong-mongo-root-password' \
+MONGODB_APP_PASSWORD='change-this-strong-mongo-app-password' \
+docker compose up -d --build
+
+# Check application health
+curl http://localhost:8080/healthz
+curl http://localhost:8080/readyz
+
+# Read logs
+docker compose logs -f healthops
+
+# Stop without deleting MongoDB data
+docker compose down
+
+# Delete local production data only when intentionally resetting the install
+docker compose down -v
+```
+
+The production stack needs Docker, MongoDB storage, the HealthOps app container, and backup storage. It does not require Redis, a message broker, Kubernetes, or separate worker containers.
+
 ### Start the Service
 
 ```bash

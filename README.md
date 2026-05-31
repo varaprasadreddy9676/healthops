@@ -39,6 +39,44 @@ HealthOps is not a hosted SaaS. You own the data, deployment, keys, retention, a
 
 ---
 
+## Why Teams Use It
+
+HealthOps is useful when a team needs one small self-hosted tool to watch the systems that usually fail first:
+
+- Public and internal APIs
+- Linux hosts reachable over SSH
+- MySQL availability, saturation, process list, and slow operational symptoms
+- Cron, backup, ETL, and scheduled jobs through heartbeat checks
+- Log freshness, crash spikes, auth noise, disk pressure, and service process status
+- SSL, DNS, domain expiry, TCP ports, and basic network reachability
+
+It is intentionally lightweight to adopt:
+
+- No Kubernetes required
+- No agent installation required for Linux server checks
+- No hosted SaaS account required
+- No external AI key required for the demo
+- One Go service plus one MongoDB database
+
+---
+
+## Minimum Requirements
+
+For the Docker install:
+
+| Requirement | Minimum | Recommended for small production |
+|-------------|---------|----------------------------------|
+| Runtime | Docker Engine/Desktop with Compose v2 | Same |
+| CPU | 1 vCPU | 1-2 vCPU |
+| RAM | 1 GB | 2 GB+ with bundled MongoDB |
+| Disk | 5 GB free to start | 10 GB+ plus backup storage |
+| Network | Outbound access to monitored targets | Private network access for internal systems |
+| Browser | Any modern browser | Chrome, Edge, Firefox, or Safari |
+
+You do not need Redis, Postgres, Elasticsearch, Kafka, Kubernetes, or a separate frontend host for the default deployment.
+
+---
+
 ## Screenshots
 
 <table>
@@ -85,11 +123,16 @@ HealthOps is not a hosted SaaS. You own the data, deployment, keys, retention, a
 Run HealthOps with MongoDB and persistent Docker volumes:
 
 ```bash
+git clone https://github.com/varaprasadreddy9676/healthops.git
+cd healthops
+
 HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-to-a-strong-password' \
 MONGO_INITDB_ROOT_PASSWORD='change-this-to-a-strong-mongo-root-password' \
 MONGODB_APP_PASSWORD='change-this-to-a-strong-mongo-app-password' \
 docker compose up -d --build
 ```
+
+This starts the HealthOps web app, API, scheduler, MongoDB persistence, authentication, checks, incidents, notifications, AI configuration store, and audit trail.
 
 Open:
 
@@ -156,6 +199,17 @@ Stop and delete demo data:
 ```bash
 docker compose -f compose.demo.yaml down -v
 ```
+
+---
+
+## First 10 Minutes After Login
+
+1. Add an API check for the application endpoint your team cares about most.
+2. Add one Linux server over SSH to collect CPU, memory, disk, load, process, and log evidence without installing an agent.
+3. Add one MySQL check using a DSN stored in an environment variable.
+4. Configure Slack, email, PagerDuty, Discord, Telegram, or a generic webhook for real alerts.
+5. Open Settings -> AI and add a BYOK provider only if you want real AI analysis. The demo already includes a local mock AI provider.
+6. Trigger `scripts/demo-scenario.sh rca` in the demo stack to see incident creation, evidence capture, AI analysis, and RCA output end to end.
 
 ---
 

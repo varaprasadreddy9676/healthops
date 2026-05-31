@@ -79,6 +79,20 @@ Frontend dev server runs on Vite's configured local port with hot reload. API ca
 
 ## 2. Production Deployment with Docker
 
+This is the recommended path for most users. It runs HealthOps and MongoDB with persistent Docker volumes and does not require Kubernetes, Redis, Postgres, Elasticsearch, or a separate frontend server.
+
+### Minimum host sizing
+
+| Resource | Minimum | Practical starting point |
+|----------|---------|--------------------------|
+| CPU | 1 vCPU | 1-2 vCPU |
+| RAM | 1 GB | 2 GB+ for production with bundled MongoDB |
+| Disk | 5 GB free to start | 10 GB+ plus backup storage |
+| Network | Access from HealthOps to monitored targets | Private network/VPN access for internal checks |
+| Software | Docker Engine/Desktop with Compose v2 | Same |
+
+The exact size depends on check count, check interval, retention, MySQL evidence volume, log volume, and how often AI/RCA jobs run.
+
 ### Option A: Docker Compose (recommended)
 
 ```bash
@@ -92,8 +106,11 @@ docker compose up -d --build
 ```
 
 This starts:
-- **HealthOps** on port `8080`
+- **HealthOps** on `127.0.0.1:8080` by default
 - **MongoDB** as internal persistent storage
+- **Persistent volumes** for application cryptographic keys and MongoDB data
+- **The built React frontend** served by the Go backend
+- **The scheduler, API, incident engine, notifications, AI configuration store, and audit trail**
 
 ### Option B: Docker Compose with overrides
 
@@ -133,6 +150,16 @@ curl http://localhost:8080/healthz
 curl http://localhost:8080/readyz
 # {"success":true,"data":{"status":"ready","checks":4,...}}
 ```
+
+### First login checklist
+
+1. Log in as `admin` with `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD`.
+2. Change the admin password or create named operator accounts.
+3. Set `HEALTHOPS_PUBLIC_URL` so notification links point to the real dashboard URL.
+4. Configure at least one notification channel and send a test notification.
+5. Add one API check, one SSH/Linux server check, and one MySQL check if those systems are in scope.
+6. Configure an AI provider in Settings -> AI only if real AI analysis is required. Provider keys are encrypted at rest in MongoDB.
+7. Run a backup and restore rehearsal before depending on the instance for production incidents.
 
 ---
 

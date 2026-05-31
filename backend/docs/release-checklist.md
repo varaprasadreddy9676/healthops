@@ -43,7 +43,16 @@ Use this checklist before tagging or announcing a public production release.
   MONGODB_APP_PASSWORD='change-this-strong-mongo-app-password' \
   docker compose up -d --build
   curl http://localhost:8080/healthz
-  docker compose down
+  ```
+
+- [ ] Production login works with `admin` and `HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD`.
+
+- [ ] A check can be created through the UI/API, survives `docker compose restart healthops`, and appears after refresh.
+
+- [ ] Backup and restore have been rehearsed against the production compose stack:
+  ```bash
+  scripts/healthops-mongo-backup.sh --output ./backups
+  scripts/healthops-mongo-restore.sh --input ./backups/<timestamp> --yes
   ```
 
 - [ ] Demo compose boots:
