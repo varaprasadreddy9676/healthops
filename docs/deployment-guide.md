@@ -37,7 +37,7 @@ Complete guide for deploying HealthOps from scratch. Covers local dev, Docker, b
 
 ```bash
 # Clone the repo
-git clone https://github.com/your-org/healthops.git
+git clone https://github.com/varaprasadreddy9676/healthops.git
 cd healthops
 
 # Build frontend
@@ -77,7 +77,7 @@ Frontend dev server runs on Vite's configured local port with hot reload. API ca
 
 ```bash
 # Clone and start
-git clone https://github.com/your-org/healthops.git
+git clone https://github.com/varaprasadreddy9676/healthops.git
 cd healthops
 HEALTHOPS_BOOTSTRAP_ADMIN_PASSWORD='change-this-strong-password' docker compose up -d --build
 ```

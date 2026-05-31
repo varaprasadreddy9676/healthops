@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "record": "node record-demo.mjs",
+    "render": "remotion render src/index.ts HealthOpsDemo out/healthops-demo.mp4 --codec h264",
+    "demo": "npm run record && npm run render"
   },
   "keywords": [],
   "author": "",

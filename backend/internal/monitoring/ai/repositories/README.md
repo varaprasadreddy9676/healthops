@@ -14,7 +14,7 @@ This package provides a MongoDB-backed repository for storing and managing AI pr
 ## Installation
 
 ```go
-import "github.com/yourusername/healthops/backend/internal/monitoring/ai/repositories"
+import "health-ops/backend/internal/monitoring/ai/repositories"
 ```
 
 ## Usage

@@ -12,7 +12,7 @@ import {
 
 const FPS = 30;
 const INTRO_DURATION = 4 * FPS; // 4 seconds
-const RECORDING_DURATION = 55 * FPS; // 55 seconds
+const RECORDING_DURATION = 63 * FPS; // 63 seconds
 const OUTRO_DURATION = 4 * FPS; // 4 seconds
 
 // Scene config: label, caption, timing, and optional zoom target
@@ -26,14 +26,14 @@ const SCENES: {
 }[] = [
   {
     label: "Dashboard",
-    caption: "Real-time overview of all your infrastructure health",
+    caption: "Live infrastructure posture across checks, incidents, logs, and AI signals",
     time: 0,
     duration: 9,
     zoom: { scale: 1.4, originX: 65, originY: 25, start: 3, dur: 4 }, // zoom into status cards
   },
   {
     label: "Health Checks",
-    caption: "7 check types: API, TCP, process, command, log, MySQL, SSH",
+    caption: "12 monitor types for APIs, ports, processes, logs, databases, SSH, DNS, TLS, ping, and heartbeats",
     time: 10,
     duration: 3,
     zoom: { scale: 1.5, originX: 55, originY: 40, start: 1, dur: 2 }, // zoom into check list
@@ -47,49 +47,62 @@ const SCENES: {
   },
   {
     label: "Servers",
-    caption: "Manage and monitor remote servers with SSH-based checks",
-    time: 19,
-    duration: 2,
+    caption: "Demo Linux hosts make SSH checks, services, and remediation workflows feel real",
+    time: 20,
+    duration: 3,
   },
   {
     label: "Incidents",
-    caption: "Auto-created incidents with full lifecycle tracking",
-    time: 22,
-    duration: 2,
+    caption: "Incidents are created automatically with timelines, evidence, and operator actions",
+    time: 23,
+    duration: 5,
   },
   {
-    label: "Analytics",
-    caption: "Uptime trends, response time percentiles, and failure rates",
-    time: 25,
+    label: "AI Investigation",
+    caption: "Incident details keep evidence, hypotheses, and operator actions in one audit trail",
+    time: 28,
     duration: 6,
-    zoom: { scale: 1.5, originX: 55, originY: 50, start: 2, dur: 3 }, // zoom into charts
+    zoom: { scale: 1.45, originX: 58, originY: 42, start: 0.8, dur: 2 },
   },
   {
-    label: "AI Analysis",
-    caption: "BYOK — bring your own key from OpenAI, Anthropic, Google, or Ollama",
-    time: 32,
+    label: "Root Cause",
+    caption: "RCA connects incidents, logs, and check history into evidence-backed hypotheses",
+    time: 38,
+    duration: 4,
+    zoom: { scale: 1.45, originX: 58, originY: 42, start: 0.8, dur: 2 },
+  },
+  {
+    label: "Log Intelligence",
+    caption: "Continuous log grouping turns noisy errors into traceable operational signals",
+    time: 42,
+    duration: 3,
+    zoom: { scale: 1.35, originX: 56, originY: 44, start: 0.5, dur: 2 },
+  },
+  {
+    label: "AI Results",
+    caption: "Bring your own AI key in production; the demo uses a local OpenAI-compatible provider",
+    time: 45,
     duration: 3,
     zoom: { scale: 1.4, originX: 55, originY: 40, start: 0.5, dur: 2 },
   },
   {
     label: "MySQL Monitoring",
-    caption: "Deep MySQL monitoring — connections, queries, threads, replication",
-    time: 36,
-    duration: 2,
+    caption: "Database views cover connection pressure, slow queries, threads, and server health",
+    time: 49,
+    duration: 5,
+  },
+  {
+    label: "Automation",
+    caption: "AI-assisted remediation suggestions keep humans in control before action is taken",
+    time: 55,
+    duration: 4,
   },
   {
     label: "Settings",
-    caption: "Configure checks, alerts, notifications, and integrations",
-    time: 39,
-    duration: 5,
+    caption: "Configure checks, alert rules, notification channels, users, exports, and encrypted AI providers",
+    time: 59,
+    duration: 4,
     zoom: { scale: 1.3, originX: 55, originY: 35, start: 1.5, dur: 2.5 },
-  },
-  {
-    label: "Dark Mode",
-    caption: "Beautiful dark mode with seamless toggle",
-    time: 45,
-    duration: 9,
-    zoom: { scale: 1.3, originX: 55, originY: 30, start: 3, dur: 4 }, // zoom into dark dashboard
   },
 ];
 
@@ -152,7 +165,7 @@ const Intro: React.FC = () => {
             transform: `translateY(${titleY}px)`,
           }}
         >
-          💙
+          H
         </div>
 
         {/* Title */}
@@ -195,7 +208,7 @@ const Intro: React.FC = () => {
             justifyContent: "center",
           }}
         >
-          {["AI-Powered", "Real-Time", "Beautiful UI"].map((tag) => (
+          {["AI-native", "Docker demo", "Open source"].map((tag) => (
             <span
               key={tag}
               style={{
@@ -432,7 +445,7 @@ const Outro: React.FC = () => {
               fontFamily: "'SF Mono', 'Fira Code', monospace",
             }}
           >
-            docker compose -f compose.demo.yaml up -d
+            docker compose -f compose.demo.yaml up -d --build
           </code>
         </div>
 
@@ -456,7 +469,7 @@ const Outro: React.FC = () => {
             opacity: interpolate(frame, [30, 50], [0, 1], { extrapolateRight: "clamp" }),
           }}
         >
-          {["⭐ Star", "🍴 Fork", "📖 Docs"].map((action) => (
+          {["Star", "Fork", "Read the docs"].map((action) => (
             <span
               key={action}
               style={{
