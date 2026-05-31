@@ -95,6 +95,7 @@ type EncryptionKeyConfig struct {
 // MongoAIConfigRepository implements AIConfigRepository with MongoDB backend.
 type MongoAIConfigRepository struct {
 	client        *mongo.Client
+	ownsClient    bool
 	db            *mongo.Database
 	collection    *mongo.Collection
 	settings      *mongo.Collection
@@ -107,6 +108,7 @@ type MongoAIConfigRepository struct {
 // MongoAIConfigRepositoryConfig holds configuration for the repository.
 type MongoAIConfigRepositoryConfig struct {
 	MongoURI       string
+	Client         *mongo.Client
 	DatabaseName   string
 	CollectionName string
 	DataDir        string // Directory for encryption key storage
@@ -117,7 +119,7 @@ type MongoAIConfigRepositoryConfig struct {
 
 // NewMongoAIConfigRepository creates a new MongoDB-backed AI config repository.
 func NewMongoAIConfigRepository(cfg MongoAIConfigRepositoryConfig) (*MongoAIConfigRepository, error) {
-	if cfg.MongoURI == "" {
+	if cfg.Client == nil && cfg.MongoURI == "" {
 		return nil, errors.New("mongo uri is required")
 	}
 	if cfg.DatabaseName == "" {
@@ -141,20 +143,26 @@ func NewMongoAIConfigRepository(cfg MongoAIConfigRepositoryConfig) (*MongoAIConf
 		}
 	}
 
-	// Force IPv4: replace localhost with 127.0.0.1 to avoid IPv6 socket issues on macOS
-	uri := strings.ReplaceAll(cfg.MongoURI, "localhost", "127.0.0.1")
+	client := cfg.Client
+	ownsClient := false
+	if client == nil {
+		// Force IPv4: replace localhost with 127.0.0.1 to avoid IPv6 socket issues on macOS
+		uri := strings.ReplaceAll(cfg.MongoURI, "localhost", "127.0.0.1")
 
-	// Configure client options with longer timeouts for remote connections
-	clientOpts := options.Client().
-		ApplyURI(uri).
-		SetServerSelectionTimeout(10 * time.Second).
-		SetConnectTimeout(10 * time.Second).
-		SetMaxPoolSize(100).
-		SetWriteConcern(writeconcern.W1())
+		// Configure client options with longer timeouts for remote connections
+		clientOpts := options.Client().
+			ApplyURI(uri).
+			SetServerSelectionTimeout(10 * time.Second).
+			SetConnectTimeout(10 * time.Second).
+			SetMaxPoolSize(100).
+			SetWriteConcern(writeconcern.W1())
 
-	client, err := mongo.Connect(clientOpts)
-	if err != nil {
-		return nil, fmt.Errorf("mongo connect failed: %w", err)
+		var err error
+		client, err = mongo.Connect(clientOpts)
+		if err != nil {
+			return nil, fmt.Errorf("mongo connect failed: %w", err)
+		}
+		ownsClient = true
 	}
 
 	// Ping with timeout to verify connection
@@ -162,7 +170,9 @@ func NewMongoAIConfigRepository(cfg MongoAIConfigRepositoryConfig) (*MongoAIConf
 	defer pingCancel()
 
 	if err := client.Ping(pingCtx, nil); err != nil {
-		_ = client.Disconnect(context.Background())
+		if ownsClient {
+			_ = client.Disconnect(context.Background())
+		}
 		return nil, fmt.Errorf("mongo ping failed: %w", err)
 	}
 
@@ -175,6 +185,7 @@ func NewMongoAIConfigRepository(cfg MongoAIConfigRepositoryConfig) (*MongoAIConf
 
 	repo := &MongoAIConfigRepository{
 		client:        client,
+		ownsClient:    ownsClient,
 		db:            client.Database(cfg.DatabaseName),
 		collection:    client.Database(cfg.DatabaseName).Collection(cfg.CollectionName),
 		settings:      client.Database(cfg.DatabaseName).Collection(cfg.CollectionName + "_settings"),
@@ -185,7 +196,9 @@ func NewMongoAIConfigRepository(cfg MongoAIConfigRepositoryConfig) (*MongoAIConf
 	// Load or create encryption key
 	encKey, err := repo.loadOrCreateEncKey()
 	if err != nil {
-		_ = client.Disconnect(context.Background())
+		if ownsClient {
+			_ = client.Disconnect(context.Background())
+		}
 		return nil, fmt.Errorf("init encryption key: %w", err)
 	}
 	repo.encKey = encKey
@@ -690,7 +703,7 @@ func (r *MongoAIConfigRepository) validateProvider(provider *AIProvider) error {
 
 // Close closes the repository and releases resources.
 func (r *MongoAIConfigRepository) Close() error {
-	if r.client != nil {
+	if r.client != nil && r.ownsClient {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return r.client.Disconnect(ctx)

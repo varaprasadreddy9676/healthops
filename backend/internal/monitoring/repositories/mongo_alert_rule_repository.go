@@ -109,6 +109,21 @@ func NewMongoAlertRuleRepository(uri, dbName, prefix string) (*MongoAlertRuleRep
 		return nil, &AlertRuleRepositoryError{Op: "new", Cause: err}
 	}
 
+	return NewMongoAlertRuleRepositoryFromClient(client, dbName, prefix)
+}
+
+// NewMongoAlertRuleRepositoryFromClient creates a repository using an existing MongoDB client.
+func NewMongoAlertRuleRepositoryFromClient(client *mongo.Client, dbName, prefix string) (*MongoAlertRuleRepository, error) {
+	if client == nil {
+		return nil, &AlertRuleRepositoryError{Op: "new", Err: ErrAlertRuleRepositoryNotConfigured}
+	}
+	if dbName == "" {
+		dbName = "healthops"
+	}
+	if prefix == "" {
+		prefix = "healthops"
+	}
+
 	collection := client.Database(dbName).Collection(prefix + "_alert_rules")
 	repo := &MongoAlertRuleRepository{
 		collection: mongoAlertRuleCollectionAdapter{collection: collection},

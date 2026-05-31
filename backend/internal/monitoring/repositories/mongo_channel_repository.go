@@ -14,10 +14,11 @@ import (
 
 // MongoChannelRepository implements NotificationChannelRepository with MongoDB.
 type MongoChannelRepository struct {
-	client  *mongo.Client
-	db      *mongo.Database
-	coll    *mongo.Collection
-	timeout time.Duration
+	client     *mongo.Client
+	db         *mongo.Database
+	coll       *mongo.Collection
+	timeout    time.Duration
+	ownsClient bool
 }
 
 // NewMongoChannelRepository creates a new MongoDB-backed channel repository.
@@ -48,6 +49,30 @@ func NewMongoChannelRepository(uri, dbName, collectionPrefix string, timeoutSeco
 		return nil, fmt.Errorf("mongo ping failed: %w", err)
 	}
 
+	repo, err := NewMongoChannelRepositoryFromClient(client, dbName, collectionPrefix, timeoutSeconds)
+	if err != nil {
+		_ = client.Disconnect(context.Background())
+		return nil, err
+	}
+	repo.ownsClient = true
+	return repo, nil
+}
+
+// NewMongoChannelRepositoryFromClient creates a channel repository using an existing MongoDB client.
+func NewMongoChannelRepositoryFromClient(client *mongo.Client, dbName, collectionPrefix string, timeoutSeconds int) (*MongoChannelRepository, error) {
+	if client == nil {
+		return nil, fmt.Errorf("mongo client is required")
+	}
+	if dbName == "" {
+		dbName = "healthops"
+	}
+	if collectionPrefix == "" {
+		collectionPrefix = "healthops"
+	}
+	if timeoutSeconds == 0 {
+		timeoutSeconds = 5
+	}
+
 	repo := &MongoChannelRepository{
 		client:  client,
 		db:      client.Database(dbName),
@@ -55,6 +80,8 @@ func NewMongoChannelRepository(uri, dbName, collectionPrefix string, timeoutSeco
 		timeout: time.Duration(timeoutSeconds) * time.Second,
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+	defer cancel()
 	if err := repo.ensureIndexes(ctx); err != nil {
 		fmt.Printf("WARNING: MongoDB channel index creation deferred: %v\n", err)
 	}
@@ -397,7 +424,7 @@ func (r *MongoChannelRepository) channelToModel(channel *NotificationChannel) ch
 
 // Close disconnects the MongoDB client.
 func (r *MongoChannelRepository) Close() error {
-	if r.client != nil {
+	if r.client != nil && r.ownsClient {
 		return r.client.Disconnect(context.Background())
 	}
 	return nil

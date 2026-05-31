@@ -248,7 +248,7 @@ func main() {
 
 	// Initialize notification channel store and dispatcher (MongoDB)
 	var channelStore notify.ChannelStore
-	mongoChannelRepo, err := repositories.NewMongoChannelRepository(mongoURI, mongoDB, mongoPrefix, 5)
+	mongoChannelRepo, err := repositories.NewMongoChannelRepositoryFromClient(mongoClient, mongoDB, mongoPrefix, 5)
 	if err != nil {
 		logger.Fatalf("init MongoDB channel repository: %v", err)
 	}
@@ -323,7 +323,7 @@ func main() {
 
 	// Initialize MySQL rule engine (MongoDB)
 	var ruleEngine *monitoring.MySQLRuleEngine
-	alertRuleRepo, err := repositories.NewMongoAlertRuleRepository(mongoURI, mongoDB, mongoPrefix)
+	alertRuleRepo, err := repositories.NewMongoAlertRuleRepositoryFromClient(mongoClient, mongoDB, mongoPrefix)
 	if err != nil {
 		logger.Printf("Warning: Failed to init MongoDB alert rule repository: %v", err)
 		mysqlRules := monitoring.DefaultMySQLRules()
@@ -387,6 +387,7 @@ func main() {
 	var aiConfigStore ai.AIConfigStoreInterface
 	mongoAIConfigRepo, err := airepositories.NewMongoAIConfigRepository(airepositories.MongoAIConfigRepositoryConfig{
 		MongoURI:       mongoURI,
+		Client:         mongoClient,
 		DatabaseName:   mongoDB,
 		CollectionName: mongoPrefix + "_ai_config",
 		DataDir:        dataDir,
