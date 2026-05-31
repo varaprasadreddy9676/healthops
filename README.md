@@ -16,7 +16,9 @@ When something breaks, HealthOps creates an incident, collects evidence, generat
 
 One Docker command for production. One Docker command for a realistic demo.
 
-[Watch Demo](docs/assets/healthops-demo.mp4) | [Quick Start](#quick-start) | [Demo Scenarios](#demo-scenarios) | [AI Features](#ai-native-incident-workflow) | [API Docs](backend/docs/api-reference.md) | [Deployment Guide](docs/deployment-guide.md)
+<img src="docs/assets/healthops-demo.gif" alt="HealthOps demo showing Docker start, login, dashboard, RCA trigger, incident evidence, AI brief, and resolution workflow" width="900" />
+
+[Watch Full Demo](docs/assets/healthops-demo.mp4) | [Quick Start](#quick-start) | [Demo Scenarios](#demo-scenarios) | [AI Features](#ai-native-incident-workflow) | [API Docs](backend/docs/api-reference.md) | [Deployment Guide](docs/deployment-guide.md)
 
 </div>
 
